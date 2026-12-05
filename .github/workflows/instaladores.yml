@@ -1,5 +1,6 @@
 # Gera os instaladores do Meu Din Din para Windows, macOS (Apple Silicon e Intel) e Linux.
-# Roda ao publicar uma tag (ex.: v0.1.0) ou pelo botão "Run workflow" na aba Actions.
+# Roda ao publicar uma tag (ex.: v0.1.0) ou pelo botão "Run workflow" na aba Actions
+# (preencha a versão para já criar a Release em rascunho).
 # Os arquivos saem em "Artifacts" da execução e, numa tag, viram uma Release.
 name: Instaladores
 
@@ -7,6 +8,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      versao:
+        description: "Versão para publicar como Release em rascunho (vazio = só gerar os arquivos)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -86,7 +92,7 @@ jobs:
           path: dist/instaladores/*
 
   publicar:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.versao != ''
     needs: construir
     runs-on: ubuntu-latest
     steps:
@@ -98,3 +104,6 @@ jobs:
         with:
           files: instaladores/*
           draft: true
+          tag_name: ${{ inputs.versao != '' && format('v{0}', inputs.versao) || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          name: Meu Din Din ${{ inputs.versao != '' && format('v{0}', inputs.versao) || github.ref_name }}
