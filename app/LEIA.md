@@ -31,6 +31,7 @@ npm run ios       # o mesmo, abrindo o Xcode (só no Mac)
 
 - **Android Studio:** escolha um celular ou emulador e clique em Run. Para publicar, use Build > Generate Signed App Bundle e gere o `.aab`.
 - **Xcode:** em Signing & Capabilities, escolha seu time. Depois use Product > Archive e envie pelo Organizer.
+- **TestFlight sem Mac:** a workflow **TestFlight (iPhone)** monta, assina e envia o app pelo GitHub Actions. O passo a passo da conta Apple e dos segredos está em [`TESTFLIGHT.md`](TESTFLIGHT.md).
 
 Toda vez que mudar `web/index.html` ou o núcleo, rode `npm run sync` de novo.
 
