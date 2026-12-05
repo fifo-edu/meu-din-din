@@ -435,16 +435,18 @@ def criar_servidor(api: API | Sessao, porta: int = 8765, pasta_web: Path = PASTA
                 self._json({"erro": str(e)}, HTTPStatus.BAD_REQUEST)
 
         def do_POST(self):
+            # Lê o corpo antes de qualquer recusa: responder sem ler faz o Windows derrubar a conexão.
+            tamanho = min(int(self.headers.get("Content-Length", 0) or 0), 64 * 1024)
+            bruto = self.rfile.read(tamanho) if tamanho > 0 else b""
             if not self._host_ok():
                 return
             if not secrets.compare_digest(self.headers.get("X-MDD-Token", ""), token):
                 self._json({"erro": "token inválido"}, HTTPStatus.FORBIDDEN)
                 return
-            tamanho = min(int(self.headers.get("Content-Length", 0) or 0), 64 * 1024)
             caminho = urlparse(self.path).path
             api = sessao.api
             try:
-                corpo = json.loads(self.rfile.read(tamanho) or b"{}")
+                corpo = json.loads(bruto or b"{}")
                 if caminho == "/api/abrir":
                     try:
                         sessao.abrir(str(corpo.get("senha", "")))
