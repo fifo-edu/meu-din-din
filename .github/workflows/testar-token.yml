@@ -1,0 +1,26 @@
+# Confere o token de publicação sem mostrar o valor: formato, se o GitHub o aceita
+# e se ele alcança o repositório de versões com permissão de escrita.
+name: Testar token de versões
+on: workflow_dispatch
+permissions: {}
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          T: ${{ secrets.ATUALIZA_2 || secrets.ATUALIZA || secrets.VERSOES_TOKEN }}
+        run: |
+          if [ -z "$T" ]; then echo "RESULTADO: nenhum segredo encontrado"; exit 1; fi
+          limpo=$(printf %s "$T" | tr -d '[:space:]')
+          [ "$limpo" != "$T" ] && echo "AVISO: o valor tem espaços ou quebras de linha"
+          case "$limpo" in
+            github_pat_*) echo "Formato: token fine-grained (github_pat_), ${#limpo} caracteres" ;;
+            ghp_*) echo "Formato: token classic (ghp_), ${#limpo} caracteres" ;;
+            *) echo "Formato: NÃO parece um token do GitHub (não começa com github_pat_ nem ghp_), ${#limpo} caracteres" ;;
+          esac
+          u=$(curl -s -o /tmp/u -w '%{http_code}' -H "Authorization: Bearer $limpo" https://api.github.com/user)
+          echo "GitHub aceita o token: HTTP $u"
+          r=$(curl -s -o /tmp/r -w '%{http_code}' -H "Authorization: Bearer $limpo" https://api.github.com/repos/fifo-edu/meu-din-din-versoes)
+          echo "Acesso ao meu-din-din-versoes: HTTP $r"
+          [ "$r" = 200 ] && python3 -c "import json;d=json.load(open('/tmp/r'));print('Pode escrever:', d.get('permissions',{}).get('push'))"
+          true
