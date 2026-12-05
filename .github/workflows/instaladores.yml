@@ -108,7 +108,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       REPO_VERSOES: fifo-edu/meu-din-din-versoes
-      TEM_TOKEN_VERSOES: ${{ (secrets.ATUALIZA || secrets.VERSOES_TOKEN) != '' }}
+      TEM_TOKEN_VERSOES: ${{ (secrets.ATUALIZA_2 || secrets.ATUALIZA || secrets.VERSOES_TOKEN) != '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Versão
@@ -155,16 +155,16 @@ jobs:
       - name: Conferir o token do repositório de versões
         run: |
           if [ "$TEM_TOKEN_VERSOES" != "true" ]; then
-            echo "::warning::O segredo ATUALIZA não chegou a este workflow; a versão pública não será publicada."
+            echo "::warning::O segredo ATUALIZA_2 não chegou a este workflow; a versão pública não será publicada."
           else
-            echo "Segredo ATUALIZA encontrado."
+            echo "Segredo ATUALIZA_2 encontrado."
           fi
       - name: Versão pública (repositório de versões)
         if: env.TEM_TOKEN_VERSOES == 'true'
         uses: softprops/action-gh-release@v2
         with:
           repository: ${{ env.REPO_VERSOES }}
-          token: ${{ secrets.ATUALIZA || secrets.VERSOES_TOKEN }}
+          token: ${{ secrets.ATUALIZA_2 || secrets.ATUALIZA || secrets.VERSOES_TOKEN }}
           files: instaladores-prontos/*
           tag_name: v${{ steps.v.outputs.versao }}
           name: Meu Din Din ${{ steps.v.outputs.versao }}
