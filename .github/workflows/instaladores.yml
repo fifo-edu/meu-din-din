@@ -65,6 +65,10 @@ jobs:
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           & $iscc instaladores\windows\meu-din-din.iss
 
+      - name: Teste de atualização no Windows (instala por cima com o programa aberto)
+        if: runner.os == 'Windows'
+        run: python instaladores/windows/teste_atualizacao.py
+
       - name: Assinar o instalador Windows (opcional)
         if: runner.os == 'Windows' && env.TEM_CERTIFICADO_WINDOWS == 'true'
         shell: pwsh

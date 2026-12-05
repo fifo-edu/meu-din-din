@@ -21,6 +21,14 @@ O cofre fica num lugar diferente em cada sistema:
 
 Desinstalar o programa não apaga o cofre nem os extratos.
 
+## Atualizar quem já instalou
+
+Basta rodar o instalador da versão nova, como numa primeira instalação. O cofre, a senha e os extratos continuam como estavam.
+
+- **Windows:** o instalador reconhece a versão anterior e instala na mesma pasta. Se o programa estiver aberto, ele o fecha antes. Nada se perde, porque toda alteração já é gravada no cofre na hora. Cada build no GitHub testa isso num Windows de verdade: instala, cria dados, instala por cima com o programa aberto e confere senha e lançamentos.
+- **macOS:** arraste o app novo para Aplicativos e escolha "Substituir".
+- **Linux:** `sudo apt install ./MeuDinDin-<versão>-linux-amd64.deb`. O pacote novo substitui o antigo.
+
 ## O que sai para cada sistema
 
 | Sistema | Arquivo | Instalação |
