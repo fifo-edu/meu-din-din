@@ -1,0 +1,491 @@
+"""Servidor local: entrega o frontend e a API.
+
+Camadas de segurança:
+  - escuta só em 127.0.0.1 (nada de fora da máquina alcança)
+  - recusa pedidos cujo Host não seja 127.0.0.1/localhost (contra DNS rebinding)
+  - alterações (POST) exigem um token que muda a cada vez que o servidor sobe e
+    só é entregue dentro da própria página
+  - cabeçalhos que impedem a página de carregar ou enviar algo para fora (CSP)
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import secrets
+import threading
+import time
+from collections.abc import Callable
+from datetime import date
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from . import categorias, ofertas
+from .cofre import Cofre
+
+# Fora da meta de gastos variáveis: contas fixas, receitas, faturas, investimentos e transferências.
+CATEGORIAS_FIXAS = tuple(sorted(categorias.FIXAS | categorias.FORA_DOS_GASTOS | {"Transferência"}))
+
+PASTA_WEB = Path(__file__).resolve().parent.parent / "web"
+
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; "
+       "base-uri 'none'; form-action 'self'")
+
+
+def _intervalo(de: str | None, ate: str | None) -> tuple[str, str] | None:
+    """Período personalizado: datas AAAA-MM-DD, com início antes do fim."""
+    if not de and not ate:
+        return None
+    for d in (de, ate):
+        if not d or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
+            raise ValueError("de e ate devem ser AAAA-MM-DD")
+        date.fromisoformat(d)
+    if de > ate:
+        raise ValueError("a data inicial deve vir antes da final")
+    return de, ate
+
+
+def _reais(centavos: int | None) -> float | None:
+    return None if centavos is None else centavos / 100
+
+
+class API:
+    """Consultas usadas pelo frontend. Separadas do HTTP para facilitar os testes."""
+
+    def __init__(self, cofre: Cofre, pasta_dados: Path | None = None):
+        self.cofre = cofre
+        self.pasta_dados = pasta_dados
+
+    def contas(self) -> list[dict]:
+        linhas = self.cofre.consultar(
+            "SELECT c.id, i.nome AS instituicao, c.tipo, c.final, c.apelido, c.saldo_centavos,"
+            " c.saldo_data, (SELECT COUNT(*) FROM lancamentos l WHERE l.conta_id=c.id) AS lancamentos"
+            " FROM contas c JOIN instituicoes i ON i.id=c.instituicao_id ORDER BY i.nome, c.tipo")
+        for l in linhas:
+            l["saldo"] = _reais(l.pop("saldo_centavos"))
+            l["nome"] = l["apelido"] or f"{l['instituicao']} · {'cartão' if l['tipo']=='cartao' else 'conta'} final {l['final']}"
+        return linhas
+
+    def lancamentos(self, mes: str | None = None, conta: int | None = None,
+                    busca: str | None = None, limite: int = 500,
+                    de: str | None = None, ate: str | None = None) -> list[dict]:
+        sql = ("SELECT l.id, l.data, l.valor_centavos, l.descricao, l.memo, l.tipo, l.categoria,"
+               " l.categoria_origem, l.conta_id FROM lancamentos l WHERE 1=1")
+        params: list = []
+        if mes:
+            if not re.fullmatch(r"\d{4}-\d{2}", mes):
+                raise ValueError("mes deve ser AAAA-MM")
+            sql += " AND substr(l.data,1,7)=?"
+            params.append(mes)
+        if intervalo := _intervalo(de, ate):
+            sql += " AND l.data BETWEEN ? AND ?"
+            params += list(intervalo)
+        if conta:
+            sql += " AND l.conta_id=?"
+            params.append(int(conta))
+        if busca:
+            sql += " AND (l.descricao LIKE ? OR l.memo LIKE ?)"
+            params += [f"%{busca}%"] * 2
+        sql += " ORDER BY l.data DESC, l.id DESC LIMIT ?"
+        params.append(min(int(limite), 5000))
+        linhas = self.cofre.consultar(sql, tuple(params))
+        for l in linhas:
+            l["valor"] = _reais(l.pop("valor_centavos"))
+        return linhas
+
+    def resumo(self, mes: str | None = None, de: str | None = None, ate: str | None = None) -> dict:
+        intervalo = _intervalo(de, ate)
+        if intervalo:
+            filtro, params, mes = "data BETWEEN ? AND ?", intervalo, None
+        else:
+            mes = mes or date.today().strftime("%Y-%m")
+            if not re.fullmatch(r"\d{4}-\d{2}", mes):
+                raise ValueError("mes deve ser AAAA-MM")
+            filtro, params = "substr(data,1,7)=?", (mes,)
+        tot = self.cofre.consultar(
+            "SELECT COALESCE(SUM(CASE WHEN valor_centavos<0 THEN -valor_centavos END),0) AS saidas,"
+            " COALESCE(SUM(CASE WHEN valor_centavos>0 THEN valor_centavos END),0) AS entradas,"
+            f" COUNT(*) AS n FROM lancamentos WHERE {filtro}", tuple(params))[0]
+        contas = self.contas()
+        em_conta = sum(c["saldo"] or 0 for c in contas if c["tipo"] == "conta")
+        faturas = sum(-(c["saldo"] or 0) for c in contas if c["tipo"] == "cartao" and (c["saldo"] or 0) < 0)
+        return {
+            "mes": mes,
+            "de": intervalo[0] if intervalo else None,
+            "ate": intervalo[1] if intervalo else None,
+            "entradas": _reais(tot["entradas"]),
+            "saidas": _reais(tot["saidas"]),
+            "lancamentos": tot["n"],
+            "saldo_em_conta": round(em_conta, 2),
+            "faturas_abertas": round(faturas, 2),
+            "saldo_consolidado": round(em_conta - faturas, 2),
+            "instituicoes": len({c["instituicao"] for c in contas}),
+        }
+
+    def instituicoes(self) -> list[dict]:
+        return self.cofre.consultar(
+            "SELECT id, nome, codigo_banco, reconhecida_por, confirmada FROM instituicoes ORDER BY nome")
+
+    def nomear_instituicao(self, inst_id: int, nome: str) -> dict:
+        nome = (nome or "").strip()
+        if not 1 <= len(nome) <= 60:
+            raise ValueError("nome deve ter de 1 a 60 caracteres")
+        with self.cofre.trava:
+            cur = self.cofre.conexao.execute(
+                "UPDATE instituicoes SET nome=?, confirmada=1, reconhecida_por='usuário' WHERE id=?",
+                (nome, int(inst_id)))
+            if not cur.rowcount:
+                raise LookupError("instituição não encontrada")
+            self.cofre.salvar()
+        return {"id": int(inst_id), "nome": nome}
+
+    def orcamento(self, mes: str | None = None) -> dict:
+        """Meta de gastos variáveis do mês e quanto já foi usado (fixos ficam fora)."""
+        mes = mes or date.today().strftime("%Y-%m")
+        if not re.fullmatch(r"\d{4}-\d{2}", mes):
+            raise ValueError("mes deve ser AAAA-MM")
+        linha = self.cofre.consultar("SELECT * FROM orcamentos WHERE mes=?", (mes,))
+        if not linha:
+            return {"mes": mes, "meta": None, "categorias": {}, "gasto": None, "percentual": None}
+        cats = json.loads(linha[0]["categorias"])
+        fixas = set(CATEGORIAS_FIXAS)
+        gastos = self.cofre.consultar(
+            "SELECT COALESCE(categoria, 'Sem categoria') AS c, -SUM(valor_centavos) AS v FROM lancamentos"
+            " WHERE substr(data,1,7)=? AND valor_centavos<0 GROUP BY c", (mes,))
+        por_cat = {g["c"]: g["v"] / 100 for g in gastos if g["c"] not in fixas}
+        gasto = round(sum(por_cat.values()), 2)
+        meta = linha[0]["total_centavos"] / 100
+        return {
+            "mes": mes, "meta": meta, "gasto": gasto,
+            "percentual": round(gasto / meta * 100, 1),
+            "categorias": {c: {"meta": m, "gasto": round(por_cat.get(c, 0), 2),
+                               "percentual": round(por_cat.get(c, 0) / m * 100, 1)}
+                           for c, m in cats.items()},
+        }
+
+    def salvar_orcamento(self, mes: str, meta: float, categorias: dict | None = None) -> dict:
+        if not re.fullmatch(r"\d{4}-\d{2}", mes or ""):
+            raise ValueError("mes deve ser AAAA-MM")
+        if not isinstance(meta, (int, float)) or meta <= 0:
+            raise ValueError("a meta deve ser maior que zero")
+        limpas = {}
+        for c, v in (categorias or {}).items():
+            if not isinstance(c, str) or not 1 <= len(c) <= 60 or not isinstance(v, (int, float)) or v <= 0:
+                raise ValueError(f"meta inválida para a categoria {c!r}")
+            limpas[c] = round(float(v), 2)
+        with self.cofre.trava:
+            self.cofre.conexao.execute(
+                "INSERT INTO orcamentos (mes, total_centavos, categorias) VALUES (?, ?, ?)"
+                " ON CONFLICT(mes) DO UPDATE SET total_centavos=excluded.total_centavos,"
+                " categorias=excluded.categorias",
+                (mes, round(meta * 100), json.dumps(limpas, ensure_ascii=False)))
+            self.cofre.salvar()
+        return self.orcamento(mes)
+
+    def painel(self) -> dict:
+        """Tudo o que a tela precisa de uma vez: os 3 meses mais recentes com dados."""
+        ultimo = self.cofre.consultar("SELECT MAX(substr(data,1,7)) AS m FROM lancamentos")[0]["m"]
+        ultimo = ultimo or date.today().strftime("%Y-%m")
+        ref = date.fromisoformat(ultimo + "-01")
+        # O mês corrente ainda está pela metade: a comparação usa o último mês fechado.
+        if ultimo == date.today().strftime("%Y-%m") and self.cofre.consultar(
+                "SELECT 1 FROM lancamentos WHERE substr(data,1,7) < ? LIMIT 1", (ultimo,)):
+            ref = date(ref.year - (ref.month == 1), 12 if ref.month == 1 else ref.month - 1, 1)
+        meses = []
+        for k in (2, 1, 0):
+            a, m = ref.year, ref.month - k
+            while m < 1:
+                a, m = a - 1, m + 12
+            meses.append(f"{a:04d}-{m:02d}")
+        contas = self.contas()
+        nomes = {c["id"]: c["nome"] for c in contas}
+        lanc = self.cofre.consultar(
+            "SELECT id, data, valor_centavos, descricao, categoria, categoria_origem, conta_id FROM lancamentos"
+            " WHERE substr(data,1,7) BETWEEN ? AND ? ORDER BY data DESC, id DESC LIMIT 3000", (meses[0], max(ultimo, meses[-1])))
+        fora = categorias.FORA_DOS_GASTOS
+        por_cat: dict[str, dict[str, float]] = {}
+        entradas = {m: 0.0 for m in meses}
+        for l in lanc:
+            m, cat, v = l["data"][:7], l["categoria"] or "Sem categoria", l["valor_centavos"] / 100
+            if m not in entradas:
+                continue
+            if v < 0 and cat not in fora:
+                por_cat.setdefault(cat, {k: 0.0 for k in meses})[m] += -v
+            elif v > 0 and cat not in ("Investimento", "Pagamento de fatura"):
+                entradas[m] += v
+        return {
+            "meses": meses,
+            "contas": contas,
+            "lancamentos": [{
+                "id": l["id"], "data": l["data"], "descricao": l["descricao"],
+                "categoria": l["categoria"] or "Sem categoria",
+                "automatica": l["categoria_origem"] == "regra", "conta": nomes.get(l["conta_id"], "?"),
+                "valor": l["valor_centavos"] / 100} for l in lanc],
+            "categorias": {c: {m: round(v, 2) for m, v in vals.items()} for c, vals in por_cat.items()},
+            "entradas": {m: round(v, 2) for m, v in entradas.items()},
+            "fixas": self.fixas(),
+            "importacoes": len(self.importacoes()),
+            "fixas_categorias": sorted(CATEGORIAS_FIXAS),
+        }
+
+    def fixas(self) -> list[dict]:
+        """Contas que se repetem todo mês, uma vez por mês e com valor parecido.
+
+        Categorias de conta fixa (moradia, assinaturas, dívidas) bastam 2 meses com até 15% de
+        variação; as demais precisam de 3 meses com até 5%, para não confundir hábito com conta.
+        """
+        linhas = self.cofre.consultar(
+            "SELECT l.data, l.descricao, l.valor_centavos, l.categoria, l.conta_id FROM lancamentos l"
+            " WHERE l.valor_centavos<0 AND l.data >= date((SELECT MAX(data) FROM lancamentos), '-4 months')"
+            " ORDER BY l.data")
+        nomes = {c["id"]: (c["nome"], c["tipo"]) for c in self.contas()}
+        grupos: dict[str, list[dict]] = {}
+        for l in linhas:
+            if l["categoria"] in ("Pagamento de fatura", "Investimento"):
+                continue
+            ass = categorias.assinatura(l["descricao"])
+            if ass:
+                grupos.setdefault(f"{l['conta_id']}|{ass}", []).append(l)
+        fixas = []
+        for itens in grupos.values():
+            meses = {i["data"][:7] for i in itens}
+            if len(meses) != len(itens):          # mais de uma vez no mesmo mês: é hábito, não conta
+                continue
+            fixa_por_categoria = itens[-1]["categoria"] in categorias.FIXAS
+            if len(meses) < (2 if fixa_por_categoria else 3):
+                continue
+            valores = sorted(-i["valor_centavos"] for i in itens)
+            mediana = valores[len(valores) // 2]
+            tolerancia = 0.15 if fixa_por_categoria else 0.05
+            if any(abs(v - mediana) > tolerancia * mediana for v in valores):
+                continue
+            ult = itens[-1]
+            nome, tipo = nomes.get(ult["conta_id"], ("?", "conta"))
+            fixas.append({"nome": ult["descricao"], "categoria": ult["categoria"] or "Sem categoria",
+                          "dia": int(ult["data"][8:10]), "valor": -ult["valor_centavos"] / 100,
+                          "conta": nome, "tipo_conta": tipo})
+        return sorted(fixas, key=lambda f: f["dia"])
+
+    def auditoria(self) -> list[dict]:
+        """Últimas saídas registradas pelo portão de privacidade (P6)."""
+        if not self.pasta_dados:
+            return []
+        arq = Path(self.pasta_dados) / "auditoria_saidas.jsonl"
+        if not arq.exists():
+            return []
+        linhas = arq.read_text(encoding="utf-8").splitlines()[-50:]
+        return [json.loads(l) for l in reversed(linhas) if l.strip()]
+
+    def ofertas(self) -> list[dict]:
+        ocultas = {o["id"] for o in self.cofre.consultar("SELECT id FROM ofertas_ocultas")}
+        return ofertas.escolher(self.painel(), ocultas)
+
+    def ocultar_oferta(self, oferta_id: str) -> dict:
+        if not re.fullmatch(r"[a-z0-9-]{1,60}", oferta_id or ""):
+            raise ValueError("oferta inválida")
+        with self.cofre.trava:
+            self.cofre.conexao.execute("INSERT OR IGNORE INTO ofertas_ocultas VALUES (?)", (oferta_id,))
+            self.cofre.salvar()
+        return {"id": oferta_id, "oculta": True}
+
+    def corrigir_categoria(self, lancamento_id: int, categoria: str) -> dict:
+        return categorias.corrigir(self.cofre, lancamento_id, categoria)
+
+    def importacoes(self) -> list[dict]:
+        return self.cofre.consultar(
+            "SELECT id, nome_arquivo, quando, novos, repetidos FROM importacoes ORDER BY id DESC LIMIT 100")
+
+
+class Sessao:
+    """Guarda a API enquanto o cofre está aberto. Com o cofre fechado, só a tela de senha responde.
+
+    abrir(senha) abre o cofre e devolve a API (levanta ValueError se a senha não serve).
+    ao_travar() salva e fecha o cofre. cofre_existe() diz se é a primeira vez.
+    """
+
+    def __init__(self, abrir: Callable[[str], API] | None = None, ao_travar: Callable[[], None] | None = None,
+                 cofre_existe: Callable[[], bool] = lambda: True, api: API | None = None):
+        self._abrir, self._ao_travar, self.cofre_existe = abrir, ao_travar, cofre_existe
+        self.api = api
+        self.ultimo_uso = time.monotonic()
+        self._trava = threading.Lock()
+        self.encerrar: Callable[[], None] = lambda: None   # o servidor preenche
+
+    def abrir(self, senha: str) -> None:
+        if self._abrir is None:
+            raise ValueError("este servidor não abre cofres")
+        with self._trava:
+            if self.api is None:
+                self.api = self._abrir(senha)
+            self.ultimo_uso = time.monotonic()
+
+    def travar(self) -> None:
+        with self._trava:
+            if self.api is not None and self._ao_travar is not None:
+                self.api = None
+                self._ao_travar()
+
+    def ocioso_ha(self) -> float:
+        return time.monotonic() - self.ultimo_uso
+
+
+def criar_servidor(api: API | Sessao, porta: int = 8765, pasta_web: Path = PASTA_WEB) -> ThreadingHTTPServer:
+    sessao = api if isinstance(api, Sessao) else Sessao(api=api)
+    token = secrets.token_urlsafe(32)
+    hosts_validos: set[str] = set()  # preenchido depois do bind, com a porta real
+
+    class Manipulador(BaseHTTPRequestHandler):
+        server_version = "MeuDinDin"
+        sys_version = ""
+
+        def log_message(self, fmt, *args):  # não registra URLs com filtros pessoais
+            pass
+
+        def _cabecalhos(self, status: int, tipo: str, tamanho: int) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", tipo)
+            self.send_header("Content-Length", str(tamanho))
+            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+
+        def _json(self, dados, status: int = 200) -> None:
+            corpo = json.dumps(dados, ensure_ascii=False).encode()
+            self._cabecalhos(status, "application/json; charset=utf-8", len(corpo))
+            self.wfile.write(corpo)
+
+        def _host_ok(self) -> bool:
+            if self.headers.get("Host", "") in hosts_validos:
+                return True
+            self._json({"erro": "host não permitido"}, HTTPStatus.FORBIDDEN)
+            return False
+
+        def _travado(self) -> bool:
+            self._json({"erro": "cofre travado"}, HTTPStatus.LOCKED)
+            return True
+
+        def do_GET(self):
+            if not self._host_ok():
+                return
+            url = urlparse(self.path)
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            api = sessao.api
+            if api is not None and url.path.startswith("/api/"):
+                sessao.ultimo_uso = time.monotonic()
+            try:
+                if url.path == "/api/ping":
+                    self._json({"app": "meu-din-din", "aberto": api is not None})
+                elif url.path in ("/", "/index.html") and api is None:
+                    html = (pasta_web / "trava.html").read_text(encoding="utf-8")
+                    novo = "0" if sessao.cofre_existe() else "1"
+                    html = html.replace("</head>", f'<meta name="mdd-token" content="{token}">\n'
+                                                   f'<meta name="mdd-novo" content="{novo}">\n</head>', 1)
+                    corpo = html.encode()
+                    self._cabecalhos(200, "text/html; charset=utf-8", len(corpo))
+                    self.wfile.write(corpo)
+                elif url.path.startswith("/api/") and api is None:
+                    self._travado()
+                elif url.path in ("/", "/index.html"):
+                    html = (pasta_web / "index.html").read_text(encoding="utf-8")
+                    html = re.sub(r"<link[^>]+fonts\.(googleapis|gstatic)\.com[^>]*>\s*", "", html)
+                    html = html.replace("</head>", f'<meta name="mdd-token" content="{token}">\n</head>', 1)
+                    corpo = html.encode()
+                    self._cabecalhos(200, "text/html; charset=utf-8", len(corpo))
+                    self.wfile.write(corpo)
+                elif url.path == "/favicon.png" and (pasta_web / "favicon.png").is_file():
+                    corpo = (pasta_web / "favicon.png").read_bytes()
+                    self._cabecalhos(200, "image/png", len(corpo))
+                    self.wfile.write(corpo)
+                elif m := re.fullmatch(r"/fontes/([A-Za-z0-9-]+\.(woff2|css))", url.path):
+                    arq = pasta_web / "fontes" / m.group(1)
+                    if not arq.is_file():
+                        self._json({"erro": "não encontrado"}, HTTPStatus.NOT_FOUND)
+                        return
+                    corpo = arq.read_bytes()
+                    tipo = "font/woff2" if m.group(2) == "woff2" else "text/css; charset=utf-8"
+                    self._cabecalhos(200, tipo, len(corpo))
+                    self.wfile.write(corpo)
+                elif url.path == "/api/resumo":
+                    self._json(api.resumo(q.get("mes"), q.get("de"), q.get("ate")))
+                elif url.path == "/api/contas":
+                    self._json(api.contas())
+                elif url.path == "/api/lancamentos":
+                    self._json(api.lancamentos(q.get("mes"), q.get("conta"), q.get("q"),
+                                               int(q.get("limite", 500)), q.get("de"), q.get("ate")))
+                elif url.path == "/api/instituicoes":
+                    self._json(api.instituicoes())
+                elif url.path == "/api/orcamento":
+                    self._json(api.orcamento(q.get("mes")))
+                elif url.path == "/api/painel":
+                    self._json(api.painel())
+                elif url.path == "/api/ofertas":
+                    self._json(api.ofertas())
+                elif url.path == "/api/auditoria":
+                    self._json(api.auditoria())
+                elif url.path == "/api/importacoes":
+                    self._json(api.importacoes())
+                else:
+                    self._json({"erro": "não encontrado"}, HTTPStatus.NOT_FOUND)
+            except ValueError as e:
+                self._json({"erro": str(e)}, HTTPStatus.BAD_REQUEST)
+
+        def do_POST(self):
+            if not self._host_ok():
+                return
+            if not secrets.compare_digest(self.headers.get("X-MDD-Token", ""), token):
+                self._json({"erro": "token inválido"}, HTTPStatus.FORBIDDEN)
+                return
+            tamanho = min(int(self.headers.get("Content-Length", 0) or 0), 64 * 1024)
+            caminho = urlparse(self.path).path
+            api = sessao.api
+            try:
+                corpo = json.loads(self.rfile.read(tamanho) or b"{}")
+                if caminho == "/api/abrir":
+                    try:
+                        sessao.abrir(str(corpo.get("senha", "")))
+                    except ValueError as e:
+                        time.sleep(1.5)   # freia tentativas em série
+                        self._json({"erro": str(e)}, HTTPStatus.FORBIDDEN)
+                        return
+                    self._json({"ok": True})
+                    return
+                if caminho == "/api/travar":
+                    sessao.travar()
+                    self._json({"ok": True})
+                    return
+                if caminho == "/api/encerrar":
+                    self._json({"ok": True})
+                    threading.Thread(target=sessao.encerrar, daemon=True).start()
+                    return
+                if api is None:
+                    self._travado()
+                    return
+                sessao.ultimo_uso = time.monotonic()
+                m = re.fullmatch(r"/api/instituicoes/(\d+)", urlparse(self.path).path)
+                if m:
+                    self._json(api.nomear_instituicao(int(m.group(1)), corpo.get("nome", "")))
+                elif mc := re.fullmatch(r"/api/lancamentos/(\d+)/categoria", urlparse(self.path).path):
+                    self._json(api.corrigir_categoria(int(mc.group(1)), corpo.get("categoria", "")))
+                elif mo := re.fullmatch(r"/api/ofertas/([a-z0-9-]+)/ocultar", urlparse(self.path).path):
+                    self._json(api.ocultar_oferta(mo.group(1)))
+                elif urlparse(self.path).path == "/api/orcamento":
+                    self._json(api.salvar_orcamento(corpo.get("mes", ""), corpo.get("meta"),
+                                                    corpo.get("categorias")))
+                else:
+                    self._json({"erro": "não encontrado"}, HTTPStatus.NOT_FOUND)
+            except (ValueError, json.JSONDecodeError) as e:
+                self._json({"erro": str(e)}, HTTPStatus.BAD_REQUEST)
+            except LookupError as e:
+                self._json({"erro": str(e)}, HTTPStatus.NOT_FOUND)
+
+    servidor = ThreadingHTTPServer(("127.0.0.1", porta), Manipulador)
+    real = servidor.server_address[1]
+    hosts_validos.update({f"127.0.0.1:{real}", f"localhost:{real}"})
+    servidor.token = token  # type: ignore[attr-defined]
+    servidor.sessao = sessao  # type: ignore[attr-defined]
+    return servidor

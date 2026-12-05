@@ -1,0 +1,280 @@
+/**
+ * As mesmas respostas da API do servidor Python (meu_din_din/servidor.py), mas
+ * chamadas direto, sem HTTP. No celular, a tela fala com `chamar()` em vez de fetch.
+ */
+import type { SqlValue } from 'sql.js';
+import { Cofre } from './cofre.ts';
+import { assinatura, CATEGORIAS_FIXAS, FIXAS, FORA_DOS_GASTOS } from './categorias.ts';
+import { categorizarPendentes, importar } from './importador.ts';
+import catalogo from '../../meu_din_din/ofertas_catalogo.json' with { type: 'json' };
+
+type Linha = Record<string, SqlValue>;
+const reais = (c: SqlValue) => (c === null ? null : Number(c) / 100);
+const MES = /^\d{4}-\d{2}$/;
+const DIA = /^\d{4}-\d{2}-\d{2}$/;
+
+export class ErroPedido extends Error { status = 400; }
+export class NaoEncontrado extends Error { status = 404; }
+
+function intervalo(de?: string | null, ate?: string | null): [string, string] | null {
+  if (!de && !ate) return null;
+  for (const d of [de, ate]) {
+    if (!d || !DIA.test(d) || isNaN(Date.parse(d))) throw new ErroPedido('de e ate devem ser AAAA-MM-DD');
+  }
+  if (de! > ate!) throw new ErroPedido('a data inicial deve vir antes da final');
+  return [de!, ate!];
+}
+
+const brl = (v: number) => v.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+export class API {
+  cofre: Cofre;
+  /** Data de hoje; trocável nos testes. */
+  hoje: () => Date = () => new Date();
+  constructor(cofre: Cofre) { this.cofre = cofre; }
+  private hojeMes() { const d = this.hoje(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
+
+  contas() {
+    return this.cofre.consultar<Linha>(
+      `SELECT c.id, i.nome AS instituicao, c.tipo, c.final, c.apelido, c.saldo_centavos, c.saldo_data,
+       (SELECT COUNT(*) FROM lancamentos l WHERE l.conta_id=c.id) AS lancamentos
+       FROM contas c JOIN instituicoes i ON i.id=c.instituicao_id ORDER BY i.nome, c.tipo`).map(l => ({
+      id: l.id, instituicao: l.instituicao, tipo: l.tipo, final: l.final, apelido: l.apelido,
+      saldo_data: l.saldo_data, lancamentos: l.lancamentos, saldo: reais(l.saldo_centavos),
+      nome: l.apelido || `${l.instituicao} · ${l.tipo === 'cartao' ? 'cartão' : 'conta'} final ${l.final}`,
+    }));
+  }
+
+  lancamentos(o: { mes?: string; conta?: number; q?: string; limite?: number; de?: string; ate?: string } = {}) {
+    let sql = 'SELECT id, data, valor_centavos, descricao, memo, tipo, categoria, categoria_origem, conta_id FROM lancamentos WHERE 1=1';
+    const p: SqlValue[] = [];
+    if (o.mes) { if (!MES.test(o.mes)) throw new ErroPedido('mes deve ser AAAA-MM'); sql += ' AND substr(data,1,7)=?'; p.push(o.mes); }
+    const iv = intervalo(o.de, o.ate);
+    if (iv) { sql += ' AND data BETWEEN ? AND ?'; p.push(...iv); }
+    if (o.conta) { sql += ' AND conta_id=?'; p.push(Number(o.conta)); }
+    if (o.q) { sql += ' AND (descricao LIKE ? OR memo LIKE ?)'; p.push(`%${o.q}%`, `%${o.q}%`); }
+    sql += ' ORDER BY data DESC, id DESC LIMIT ?'; p.push(Math.min(Number(o.limite ?? 500), 5000));
+    return this.cofre.consultar<Linha>(sql, p).map(({ valor_centavos, ...l }) => ({ ...l, valor: reais(valor_centavos) }));
+  }
+
+  resumo(mes?: string, de?: string, ate?: string) {
+    const iv = intervalo(de, ate);
+    let filtro: string, p: SqlValue[];
+    if (iv) { filtro = 'data BETWEEN ? AND ?'; p = iv; mes = undefined; }
+    else { mes ||= this.hojeMes(); if (!MES.test(mes)) throw new ErroPedido('mes deve ser AAAA-MM'); filtro = 'substr(data,1,7)=?'; p = [mes]; }
+    const t = this.cofre.consultar<{ saidas: number; entradas: number; n: number }>(
+      `SELECT COALESCE(SUM(CASE WHEN valor_centavos<0 THEN -valor_centavos END),0) AS saidas,
+       COALESCE(SUM(CASE WHEN valor_centavos>0 THEN valor_centavos END),0) AS entradas, COUNT(*) AS n
+       FROM lancamentos WHERE ${filtro}`, p)[0];
+    const contas = this.contas();
+    const emConta = contas.filter(c => c.tipo === 'conta').reduce((s, c) => s + (c.saldo ?? 0), 0);
+    const faturas = contas.filter(c => c.tipo === 'cartao' && (c.saldo ?? 0) < 0).reduce((s, c) => s - (c.saldo ?? 0), 0);
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    return { mes: mes ?? null, de: iv?.[0] ?? null, ate: iv?.[1] ?? null, entradas: t.entradas / 100, saidas: t.saidas / 100,
+      lancamentos: t.n, saldo_em_conta: r2(emConta), faturas_abertas: r2(faturas), saldo_consolidado: r2(emConta - faturas),
+      instituicoes: new Set(contas.map(c => c.instituicao)).size };
+  }
+
+  instituicoes() {
+    return this.cofre.consultar('SELECT id, nome, codigo_banco, reconhecida_por, confirmada FROM instituicoes ORDER BY nome');
+  }
+
+  async nomearInstituicao(id: number, nome: string) {
+    nome = (nome || '').trim();
+    if (nome.length < 1 || nome.length > 60) throw new ErroPedido('nome deve ter de 1 a 60 caracteres');
+    const r = this.cofre.executar("UPDATE instituicoes SET nome=?, confirmada=1, reconhecida_por='usuário' WHERE id=?", [nome, id]);
+    if (!r.mudancas) throw new NaoEncontrado('instituição não encontrada');
+    await this.cofre.salvar();
+    return { id, nome };
+  }
+
+  importacoes() {
+    return this.cofre.consultar('SELECT id, nome_arquivo, quando, novos, repetidos FROM importacoes ORDER BY id DESC LIMIT 100');
+  }
+
+  orcamento(mes?: string) {
+    mes ||= this.hojeMes();
+    if (!MES.test(mes)) throw new ErroPedido('mes deve ser AAAA-MM');
+    const l = this.cofre.consultar<{ total_centavos: number; categorias: string }>('SELECT * FROM orcamentos WHERE mes=?', [mes]);
+    if (!l.length) return { mes, meta: null, categorias: {}, gasto: null, percentual: null };
+    const cats = JSON.parse(l[0].categorias) as Record<string, number>;
+    const fixas = new Set(CATEGORIAS_FIXAS);
+    const porCat: Record<string, number> = {};
+    for (const g of this.cofre.consultar<{ c: string; v: number }>(
+      "SELECT COALESCE(categoria,'Sem categoria') AS c, -SUM(valor_centavos) AS v FROM lancamentos WHERE substr(data,1,7)=? AND valor_centavos<0 GROUP BY c", [mes])) {
+      if (!fixas.has(g.c)) porCat[g.c] = g.v / 100;
+    }
+    const r1 = (v: number) => Math.round(v * 10) / 10, r2 = (v: number) => Math.round(v * 100) / 100;
+    const gasto = r2(Object.values(porCat).reduce((a, b) => a + b, 0));
+    const meta = l[0].total_centavos / 100;
+    return { mes, meta, gasto, percentual: r1(gasto / meta * 100),
+      categorias: Object.fromEntries(Object.entries(cats).map(([c, m]) => [c, { meta: m, gasto: r2(porCat[c] ?? 0), percentual: r1((porCat[c] ?? 0) / m * 100) }])) };
+  }
+
+  async salvarOrcamento(mes: string, meta: number, categorias: Record<string, number> = {}) {
+    if (!MES.test(mes || '')) throw new ErroPedido('mes deve ser AAAA-MM');
+    if (typeof meta !== 'number' || !(meta > 0)) throw new ErroPedido('a meta deve ser maior que zero');
+    const limpas: Record<string, number> = {};
+    for (const [c, v] of Object.entries(categorias || {})) {
+      if (c.length < 1 || c.length > 60 || typeof v !== 'number' || !(v > 0)) throw new ErroPedido(`meta inválida para a categoria ${c}`);
+      limpas[c] = Math.round(v * 100) / 100;
+    }
+    this.cofre.executar('INSERT INTO orcamentos (mes, total_centavos, categorias) VALUES (?, ?, ?) ON CONFLICT(mes) DO UPDATE SET total_centavos=excluded.total_centavos, categorias=excluded.categorias',
+      [mes, Math.round(meta * 100), JSON.stringify(limpas)]);
+    await this.cofre.salvar();
+    return this.orcamento(mes);
+  }
+
+  painel() {
+    let ultimo = (this.cofre.consultar<{ m: string | null }>('SELECT MAX(substr(data,1,7)) AS m FROM lancamentos')[0].m) || this.hojeMes();
+    let [a, m] = ultimo.split('-').map(Number);
+    if (ultimo === this.hojeMes() && this.cofre.consultar('SELECT 1 FROM lancamentos WHERE substr(data,1,7) < ? LIMIT 1', [ultimo]).length) {
+      m -= 1; if (m < 1) { m = 12; a -= 1; }
+    }
+    const meses: string[] = [];
+    for (const k of [2, 1, 0]) { let aa = a, mm = m - k; while (mm < 1) { mm += 12; aa -= 1; } meses.push(`${aa}-${String(mm).padStart(2, '0')}`); }
+    const contas = this.contas();
+    const nomes = new Map(contas.map(c => [c.id, c.nome]));
+    const lanc = this.cofre.consultar<Linha>(
+      'SELECT id, data, valor_centavos, descricao, categoria, categoria_origem, conta_id FROM lancamentos WHERE substr(data,1,7) BETWEEN ? AND ? ORDER BY data DESC, id DESC LIMIT 3000',
+      [meses[0], ultimo > meses[2] ? ultimo : meses[2]]);
+    const porCat: Record<string, Record<string, number>> = {};
+    const entradas: Record<string, number> = Object.fromEntries(meses.map(x => [x, 0]));
+    for (const l of lanc) {
+      const mes = String(l.data).slice(0, 7), cat = (l.categoria as string) || 'Sem categoria', v = Number(l.valor_centavos) / 100;
+      if (!(mes in entradas)) continue;
+      if (v < 0 && !FORA_DOS_GASTOS.has(cat)) (porCat[cat] ??= Object.fromEntries(meses.map(x => [x, 0])))[mes] += -v;
+      else if (v > 0 && cat !== 'Investimento' && cat !== 'Pagamento de fatura') entradas[mes] += v;
+    }
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    return {
+      meses, contas,
+      lancamentos: lanc.map(l => ({ id: l.id, data: l.data, descricao: l.descricao, categoria: l.categoria || 'Sem categoria',
+        automatica: l.categoria_origem === 'regra', conta: nomes.get(l.conta_id as number) ?? '?', valor: Number(l.valor_centavos) / 100 })),
+      categorias: Object.fromEntries(Object.entries(porCat).map(([c, v]) => [c, Object.fromEntries(Object.entries(v).map(([k, x]) => [k, r2(x)]))])),
+      entradas: Object.fromEntries(Object.entries(entradas).map(([k, x]) => [k, r2(x)])),
+      fixas: this.fixas(), importacoes: this.importacoes().length, fixas_categorias: CATEGORIAS_FIXAS,
+    };
+  }
+
+  /** Contas que se repetem uma vez por mês com valor parecido (mesma regra do Python). */
+  fixas() {
+    const linhas = this.cofre.consultar<Linha>(
+      "SELECT data, descricao, valor_centavos, categoria, conta_id FROM lancamentos WHERE valor_centavos<0 AND data >= date((SELECT MAX(data) FROM lancamentos), '-4 months') ORDER BY data");
+    const contas = new Map(this.contas().map(c => [c.id, c]));
+    const grupos = new Map<string, Linha[]>();
+    for (const l of linhas) {
+      if (l.categoria === 'Pagamento de fatura' || l.categoria === 'Investimento') continue;
+      const ass = assinatura(String(l.descricao));
+      if (!ass) continue;
+      const k = `${l.conta_id}|${ass}`;
+      (grupos.get(k) ?? grupos.set(k, []).get(k)!).push(l);
+    }
+    const fixas = [];
+    for (const itens of grupos.values()) {
+      const meses = new Set(itens.map(i => String(i.data).slice(0, 7)));
+      if (meses.size !== itens.length) continue;
+      const porCategoria = FIXAS.has(itens.at(-1)!.categoria as string);
+      if (meses.size < (porCategoria ? 2 : 3)) continue;
+      const valores = itens.map(i => -Number(i.valor_centavos)).sort((x, y) => x - y);
+      const mediana = valores[Math.floor(valores.length / 2)];
+      const tol = porCategoria ? 0.15 : 0.05;
+      if (valores.some(v => Math.abs(v - mediana) > tol * mediana)) continue;
+      const ult = itens.at(-1)!;
+      const c = contas.get(ult.conta_id as number);
+      fixas.push({ nome: ult.descricao, categoria: ult.categoria || 'Sem categoria', dia: Number(String(ult.data).slice(8, 10)),
+        valor: -Number(ult.valor_centavos) / 100, conta: c?.nome ?? '?', tipo_conta: c?.tipo ?? 'conta' });
+    }
+    return fixas.sort((x, y) => x.dia - y.dia);
+  }
+
+  ofertas(limite = 3) {
+    const ocultas = new Set(this.cofre.consultar<{ id: string }>('SELECT id FROM ofertas_ocultas').map(o => o.id));
+    const p = this.painel();
+    const [anterior, atual] = [p.meses[1], p.meses[2]];
+    const gasto = (c: string, m: string) => p.categorias[c]?.[m] ?? 0;
+    const motivo = (c: any): string | null => {
+      if (c.tipo === 'categoria_acima') { const v = gasto(c.categoria, atual); return v >= c.valor ? `Você gastou R$ ${brl(v)} com ${c.categoria} no último mês.` : null; }
+      if (c.tipo === 'categoria_subiu') { const x = gasto(c.categoria, atual), y = gasto(c.categoria, anterior); return y > 0 && x >= y * (1 + c.percentual / 100) ? `${c.categoria} subiu ${Math.round((x / y - 1) * 100)}% em relação ao mês anterior.` : null; }
+      if (c.tipo === 'sobra_baixa') { const ent = p.entradas[atual] ?? 0, g = Object.values(p.categorias).reduce((s, v) => s + (v[atual] ?? 0), 0); return ent > 0 && ent - g < ent * c.percentual / 100 ? `Sobrou menos de ${c.percentual}% das entradas no último mês.` : null; }
+      if (c.tipo === 'sempre') return c.motivo ?? 'Sugestão geral.';
+      return null;
+    };
+    const escolhidas = [];
+    for (const o of [...(catalogo as any).ofertas].filter((o: any) => o.ativa !== false).sort((x: any, y: any) => (y.prioridade ?? 0) - (x.prioridade ?? 0))) {
+      if (ocultas.has(o.id)) continue;
+      const m = motivo(o.condicao);
+      if (m) escolhidas.push({ id: o.id, titulo: o.titulo, texto: o.texto, parceiro: o.parceiro, chamada: o.chamada ?? 'Conhecer', link: o.link, motivo: m });
+      if (escolhidas.length >= limite) break;
+    }
+    return escolhidas;
+  }
+
+  async ocultarOferta(id: string) {
+    if (!/^[a-z0-9-]{1,60}$/.test(id || '')) throw new ErroPedido('oferta inválida');
+    this.cofre.executar('INSERT OR IGNORE INTO ofertas_ocultas VALUES (?)', [id]);
+    await this.cofre.salvar();
+    return { id, oculta: true };
+  }
+
+  async corrigirCategoria(id: number, categoria: string) {
+    categoria = (categoria || '').trim();
+    if (categoria.length < 1 || categoria.length > 40) throw new ErroPedido('categoria deve ter de 1 a 40 caracteres');
+    const l = this.cofre.consultar<{ descricao: string }>('SELECT descricao FROM lancamentos WHERE id=?', [id]);
+    if (!l.length) throw new NaoEncontrado('lançamento não encontrado');
+    this.cofre.executar("UPDATE lancamentos SET categoria=?, categoria_origem='usuario' WHERE id=?", [categoria, id]);
+    const ass = assinatura(l[0].descricao);
+    let afetados = 0;
+    if (ass) {
+      this.cofre.executar('INSERT INTO regras (assinatura, categoria) VALUES (?, ?) ON CONFLICT(assinatura) DO UPDATE SET categoria=excluded.categoria', [ass, categoria]);
+      for (const o of this.cofre.consultar<{ id: number; descricao: string }>("SELECT id, descricao FROM lancamentos WHERE id<>? AND COALESCE(categoria_origem,'')<>'usuario'", [id])) {
+        if (assinatura(o.descricao) === ass) { this.cofre.executar("UPDATE lancamentos SET categoria=?, categoria_origem='regra' WHERE id=?", [categoria, o.id]); afetados++; }
+      }
+    }
+    await this.cofre.salvar();
+    return { id, categoria, regra: ass, parecidos_atualizados: afetados };
+  }
+
+  /** No celular ainda não há saídas para a IA; o portão de privacidade entra no passo 2. */
+  auditoria() { return []; }
+
+  importar(bruto: Uint8Array, nome: string) { return importar(this.cofre, bruto, nome); }
+  categorizarPendentes() { return categorizarPendentes(this.cofre); }
+
+  /** Roteador com os mesmos caminhos do servidor Python, para a tela funcionar igual nos dois. */
+  async chamar(metodo: string, caminho: string, corpo?: any): Promise<unknown> {
+    return metodo === 'GET' ? this.obter(caminho) : this.enviar(caminho, corpo);
+  }
+
+  /** Consultas (GET): síncronas, porque o banco está na memória. */
+  obter(caminho: string): unknown {
+    const url = new URL(caminho, 'http://app.local');
+    const q = Object.fromEntries(url.searchParams);
+    const p = url.pathname;
+    {
+      if (p === '/api/painel') return this.painel();
+      if (p === '/api/contas') return this.contas();
+      if (p === '/api/resumo') return this.resumo(q.mes, q.de, q.ate);
+      if (p === '/api/lancamentos') return this.lancamentos({ mes: q.mes, conta: q.conta ? Number(q.conta) : undefined, q: q.q, limite: q.limite ? Number(q.limite) : undefined, de: q.de, ate: q.ate });
+      if (p === '/api/instituicoes') return this.instituicoes();
+      if (p === '/api/importacoes') return this.importacoes();
+      if (p === '/api/orcamento') return this.orcamento(q.mes);
+      if (p === '/api/ofertas') return this.ofertas();
+      if (p === '/api/auditoria') return this.auditoria();
+    }
+    throw new NaoEncontrado('não encontrado');
+  }
+
+  /** Alterações (POST): assíncronas, porque gravam o cofre cifrado. */
+  async enviar(caminho: string, corpo?: any): Promise<unknown> {
+    const p = new URL(caminho, 'http://app.local').pathname;
+    {
+      let m;
+      if ((m = /^\/api\/instituicoes\/(\d+)$/.exec(p))) return this.nomearInstituicao(Number(m[1]), corpo?.nome);
+      if ((m = /^\/api\/lancamentos\/(\d+)\/categoria$/.exec(p))) return this.corrigirCategoria(Number(m[1]), corpo?.categoria);
+      if ((m = /^\/api\/ofertas\/([a-z0-9-]+)\/ocultar$/.exec(p))) return this.ocultarOferta(m[1]);
+      if (p === '/api/orcamento') return this.salvarOrcamento(corpo?.mes, corpo?.meta, corpo?.categorias);
+    }
+    throw new NaoEncontrado('não encontrado');
+  }
+}

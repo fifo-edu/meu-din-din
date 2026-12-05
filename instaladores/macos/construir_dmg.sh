@@ -1,0 +1,30 @@
+#!/bin/bash
+# Gera o .dmg do Meu Din Din no Mac. Rode na raiz do projeto depois do PyInstaller.
+# Para assinar e autenticar na Apple, defina antes:
+#   MDD_ASSINATURA="Developer ID Application: Big Service Soluções em Informática Ltda (TIME)"
+#   MDD_PERFIL_NOTARIZACAO=perfil-salvo-com-notarytool-store-credentials
+set -euo pipefail
+VERSAO=0.1.0
+APP="dist/Meu Din Din.app"
+SAIDA="dist/instaladores/MeuDinDin-$VERSAO-macos.dmg"
+mkdir -p dist/instaladores
+
+if [[ -n "${MDD_ASSINATURA:-}" ]]; then
+  codesign --force --deep --options runtime --timestamp --sign "$MDD_ASSINATURA" "$APP"
+fi
+
+PASTA=$(mktemp -d)
+cp -R "$APP" "$PASTA/"
+ln -s /Applications "$PASTA/Aplicativos"
+rm -f "$SAIDA"
+hdiutil create -volname "Meu Din Din" -srcfolder "$PASTA" -ov -format UDZO "$SAIDA"
+rm -rf "$PASTA"
+
+if [[ -n "${MDD_ASSINATURA:-}" ]]; then
+  codesign --sign "$MDD_ASSINATURA" --timestamp "$SAIDA"
+fi
+if [[ -n "${MDD_PERFIL_NOTARIZACAO:-}" ]]; then
+  xcrun notarytool submit "$SAIDA" --keychain-profile "$MDD_PERFIL_NOTARIZACAO" --wait
+  xcrun stapler staple "$SAIDA"
+fi
+echo "Pronto: $SAIDA"

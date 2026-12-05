@@ -1,0 +1,26 @@
+{
+  "name": "meu-din-din-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Meu Din Din para Android e iPhone (Capacitor). Tudo roda no aparelho.",
+  "scripts": {
+    "construir": "node construir.mjs",
+    "sync": "node construir.mjs && npx cap sync",
+    "android": "node construir.mjs && npx cap sync android && npx cap open android",
+    "ios": "node construir.mjs && npx cap sync ios && npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.3.8",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.3.8",
+    "@capacitor/filesystem": "8.1.6",
+    "@capacitor/ios": "8.3.8",
+    "@capawesome/capacitor-file-picker": "8.1.1",
+    "sql.js": "1.11.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.3.8",
+    "esbuild": "0.28.2"
+  }
+}

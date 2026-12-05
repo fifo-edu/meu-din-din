@@ -1,0 +1,56 @@
+{
+  "versao": 1,
+  "observacao": "Catálogo de exemplo. Parceiros e links são fictícios até fechar os contratos de afiliado.",
+  "ofertas": [
+    {
+      "id": "reserva-cdi",
+      "prioridade": 90,
+      "parceiro": "Banco parceiro (exemplo)",
+      "titulo": "Comece sua reserva rendendo 100% do CDI",
+      "texto": "Conta com resgate na hora, para guardar um pouco todo mês sem esquecer.",
+      "chamada": "Abrir conta",
+      "link": "https://exemplo.invalid/oferta/reserva-cdi",
+      "condicao": {"tipo": "sobra_baixa", "percentual": 10}
+    },
+    {
+      "id": "portabilidade-credito",
+      "prioridade": 80,
+      "parceiro": "Financeira parceira (exemplo)",
+      "titulo": "Troque juros caros por uma taxa menor",
+      "texto": "Leve o saldo do cheque especial ou do empréstimo para uma linha mais barata.",
+      "chamada": "Simular",
+      "link": "https://exemplo.invalid/oferta/portabilidade",
+      "condicao": {"tipo": "categoria_acima", "categoria": "Juros e tarifas", "valor": 30}
+    },
+    {
+      "id": "cashback-delivery",
+      "prioridade": 60,
+      "parceiro": "Cartão parceiro (exemplo)",
+      "titulo": "Cashback no delivery",
+      "texto": "Parte do que você já gasta com delivery volta para a sua conta.",
+      "chamada": "Ver cartão",
+      "link": "https://exemplo.invalid/oferta/cashback-delivery",
+      "condicao": {"tipo": "categoria_acima", "categoria": "Delivery", "valor": 400}
+    },
+    {
+      "id": "cupons-mercado",
+      "prioridade": 50,
+      "parceiro": "App de cupons (exemplo)",
+      "titulo": "Economize no mercado com cupons",
+      "texto": "Descontos nas redes de supermercado perto de você.",
+      "chamada": "Ver cupons",
+      "link": "https://exemplo.invalid/oferta/cupons-mercado",
+      "condicao": {"tipo": "categoria_acima", "categoria": "Mercado", "valor": 1000}
+    },
+    {
+      "id": "curso-orcamento",
+      "prioridade": 30,
+      "parceiro": "Escola parceira (exemplo)",
+      "titulo": "Curso rápido: orçamento que funciona",
+      "texto": "Seis aulas curtas para montar e manter um orçamento mensal.",
+      "chamada": "Ver curso",
+      "link": "https://exemplo.invalid/oferta/curso-orcamento",
+      "condicao": {"tipo": "categoria_subiu", "categoria": "Delivery", "percentual": 20}
+    }
+  ]
+}

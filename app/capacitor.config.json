@@ -1,0 +1,13 @@
+{
+  "appId": "br.com.meudindin.app",
+  "appName": "Meu Din Din",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "contentInset": "always",
+    "limitsNavigationsToAppBoundDomains": true
+  }
+}

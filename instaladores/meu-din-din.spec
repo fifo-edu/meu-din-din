@@ -1,0 +1,52 @@
+# PyInstaller: gera o programa do Meu Din Din para o sistema em que roda.
+#   pyinstaller --noconfirm instaladores/meu-din-din.spec   (rodar na raiz do projeto)
+import sys
+from pathlib import Path
+
+RAIZ = Path(SPECPATH).parent
+VERSAO = "0.1.0"
+EDITORA = "Big Service Soluções em Informática Ltda"
+
+dados = [
+    (str(RAIZ / "web" / "index.html"), "web"),
+    (str(RAIZ / "web" / "trava.html"), "web"),
+    (str(RAIZ / "web" / "favicon.png"), "web"),
+    (str(RAIZ / "web" / "fontes"), "web/fontes"),
+    (str(RAIZ / "meu_din_din" / "ofertas_catalogo.json"), "meu_din_din"),
+]
+
+a = Analysis(
+    [str(RAIZ / "instaladores" / "iniciar.py")],
+    pathex=[str(RAIZ)],
+    datas=dados,
+    excludes=["tkinter", "unittest", "pydoc", "test"],
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+icone = str(RAIZ / "instaladores" / ("icone.ico" if sys.platform == "win32" else "icone.icns" if sys.platform == "darwin" else "icone.png"))
+
+exe = EXE(
+    pyz, a.scripts, [],
+    exclude_binaries=True,
+    name="MeuDinDin",
+    console=False,            # sem janela de terminal
+    icon=icone,
+    version=str(RAIZ / "instaladores" / "windows" / "versao.txt") if sys.platform == "win32" else None,
+)
+coll = COLLECT(exe, a.binaries, a.datas, name="MeuDinDin")
+
+if sys.platform == "darwin":
+    app = BUNDLE(
+        coll,
+        name="Meu Din Din.app",
+        icon=icone,
+        bundle_identifier="br.com.bigservice.meudindin",
+        version=VERSAO,
+        info_plist={
+            "CFBundleDisplayName": "Meu Din Din",
+            "CFBundleShortVersionString": VERSAO,
+            "NSHumanReadableCopyright": f"© 2026 {EDITORA}",
+            "LSUIElement": True,                 # roda em segundo plano, a tela é o navegador
+            "LSMinimumSystemVersion": "11.0",
+        },
+    )

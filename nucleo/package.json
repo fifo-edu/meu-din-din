@@ -1,0 +1,13 @@
+{
+  "name": "@meu-din-din/nucleo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Núcleo do Meu Din Din em TypeScript, compartilhado por celular e computador.",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "sql.js": "1.11.0"
+  }
+}

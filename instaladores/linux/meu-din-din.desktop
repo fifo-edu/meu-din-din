@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Meu Din Din
+Comment=Finanças pessoais no seu computador
+Exec=/opt/meu-din-din/MeuDinDin
+Icon=meu-din-din
+Terminal=false
+Categories=Office;Finance;
+StartupNotify=false

@@ -1,0 +1,16 @@
+[project]
+name = "meu-din-din"
+version = "0.1.0"
+description = "Finanças pessoais locais, com privacidade em primeiro lugar."
+requires-python = ">=3.11"
+dependencies = ["cryptography>=42"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.package-data]
+meu_din_din = ["ofertas_catalogo.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

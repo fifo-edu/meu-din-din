@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meu Din Din</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="fontes/fontes.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1311);--ink:light-dark(#14201c,#e6efeb);--mute:light-dark(#5b6b65,#93a59e);--line:light-dark(#dfe7e3,#22302b);--g:light-dark(#2e9a70,#5fd3a8);--gd:light-dark(#1f7a57,#7fe0bb);--gl:light-dark(#e6f5ee,#173027);--red:light-dark(#d6453d,#ff7a6e)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Manrope,system-ui,sans-serif}
+main{min-height:100vh;display:grid;align-content:center;gap:10px;padding:24px;max-width:420px;margin:0 auto}
+h1{font:400 48px/1 'Instrument Serif',Georgia,serif;margin:0 0 6px;color:var(--gd)}
+h1 i{font-size:.7em;color:var(--ink)}
+p{color:var(--mute);margin:0 0 8px}
+form{display:grid;gap:8px}
+label{font-size:14px;color:var(--mute)}
+input{font:16px Manrope,system-ui,sans-serif;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+input:focus{outline:2px solid var(--g);outline-offset:1px}
+button{font:600 15px Manrope,system-ui,sans-serif;min-height:42px;border-radius:10px;border:1px solid color-mix(in srgb,var(--g) 45%,transparent);background:var(--gl);color:var(--gd);cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+.erro{color:var(--red);min-height:1.4em;margin:0}
+.sair{background:none;border:0;color:var(--mute);font-weight:500;min-height:32px;text-decoration:underline;justify-self:start;padding:0}
+</style>
+</head>
+<body>
+<main>
+  <h1><i>Meu</i> Din Din</h1>
+  <p id="msg"></p>
+  <form id="f">
+    <label for="senha">Senha</label>
+    <input id="senha" type="password" minlength="8" required>
+    <div id="repetir" hidden><label for="senha2">Repita a senha</label><br><input id="senha2" type="password" minlength="8" style="width:100%"></div>
+    <p class="erro" id="erro" role="alert"></p>
+    <button id="ok" type="submit">Abrir</button>
+  </form>
+  <button class="sair" id="sair" type="button">Fechar o Meu Din Din</button>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const TOKEN = (document.querySelector('meta[name="mdd-token"]') || {}).content || '';
+const NOVO = (document.querySelector('meta[name="mdd-novo"]') || {}).content === '1';
+const post = (url, corpo) => fetch(url, {method:'POST', headers:{'Content-Type':'application/json','X-MDD-Token':TOKEN}, body: JSON.stringify(corpo || {})})
+  .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.erro || ('erro ' + r.status)); return d; });
+$('msg').textContent = NOVO
+  ? 'Crie uma senha para o cofre. Ela protege seus dados neste computador e não pode ser recuperada.'
+  : 'Digite a senha do seu cofre.';
+$('repetir').hidden = !NOVO; $('senha2').required = NOVO;
+$('senha').autocomplete = NOVO ? 'new-password' : 'current-password';
+$('ok').textContent = NOVO ? 'Criar cofre' : 'Abrir';
+$('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('erro').textContent = '';
+  if (NOVO && $('senha').value !== $('senha2').value) { $('erro').textContent = 'As senhas não conferem.'; return; }
+  $('ok').disabled = true; $('ok').textContent = 'Abrindo…';
+  try { await post('api/abrir', {senha: $('senha').value}); location.replace('./'); }
+  catch (err) { $('erro').textContent = err.message; $('ok').disabled = false; $('ok').textContent = NOVO ? 'Criar cofre' : 'Abrir'; $('senha').select(); }
+});
+$('sair').addEventListener('click', async () => {
+  try { await post('api/encerrar'); } catch (_) {}
+  document.body.innerHTML = '<main><h1><i>Meu</i> Din Din</h1><p>O programa foi fechado. Pode fechar esta aba.</p></main>';
+});
+$('senha').focus();
+</script>
+</body>
+</html>

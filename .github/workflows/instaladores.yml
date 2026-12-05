@@ -1,0 +1,97 @@
+# Gera os instaladores do Meu Din Din para Windows, macOS (Apple Silicon e Intel) e Linux.
+# Roda ao publicar uma tag (ex.: v0.1.0) ou pelo botão "Run workflow" na aba Actions.
+# Os arquivos saem em "Artifacts" da execução e, numa tag, viram uma Release.
+name: Instaladores
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  construir:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - so: windows-latest
+            nome: windows
+          - so: macos-latest
+            nome: macos-apple-silicon
+          - so: macos-15-intel
+            nome: macos-intel
+          - so: ubuntu-22.04        # glibc mais antiga: o programa roda em mais distribuições
+            nome: linux
+    runs-on: ${{ matrix.so }}
+    env:
+      TEM_CERTIFICADO_WINDOWS: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install "cryptography>=42" "pyinstaller==6.22.*" pytest
+
+      - name: Testes
+        run: python -m pytest -q tests
+
+      - name: Programa (PyInstaller)
+        run: pyinstaller --noconfirm instaladores/meu-din-din.spec
+
+      - name: Instalador Windows (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc instaladores\windows\meu-din-din.iss
+
+      - name: Assinar o instalador Windows (opcional)
+        if: runner.os == 'Windows' && env.TEM_CERTIFICADO_WINDOWS == 'true'
+        shell: pwsh
+        env:
+          CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          CERT_SENHA: ${{ secrets.WINDOWS_CERT_SENHA }}
+        run: |
+          [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:CERT_PFX))
+          $st = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
+          & $st.FullName sign /f cert.pfx /p $env:CERT_SENHA /fd sha256 /tr http://timestamp.digicert.com /td sha256 dist\instaladores\*.exe
+          Remove-Item cert.pfx
+
+      - name: Instalador macOS (.dmg)
+        if: runner.os == 'macOS'
+        run: |   # sem assinatura aqui; para assinar e autenticar, veja instaladores/LEIA.md
+          bash instaladores/macos/construir_dmg.sh
+          cd dist/instaladores && for f in *.dmg; do mv "$f" "${f%.dmg}-${{ matrix.nome == 'macos-intel' && 'intel' || 'apple-silicon' }}.dmg"; done
+
+      - name: Pacotes Linux (.deb e .tar.gz)
+        if: runner.os == 'Linux'
+        run: bash instaladores/linux/construir_deb.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meu-din-din-${{ matrix.nome }}
+          path: dist/instaladores/*
+
+  publicar:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: construir
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: instaladores
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: instaladores/*
+          draft: true
