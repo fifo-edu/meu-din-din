@@ -13,6 +13,8 @@ jobs:
           if [ -z "$T" ]; then echo "RESULTADO: nenhum segredo encontrado"; exit 1; fi
           limpo=$(printf %s "$T" | tr -d '[:space:]')
           [ "$limpo" != "$T" ] && echo "AVISO: o valor tem espaços ou quebras de linha"
+          dentro=$(printf %s "$limpo" | grep -oE '(github_pat_|ghp_)[A-Za-z0-9_]+' | head -1)
+          if [ -n "$dentro" ] && [ "$dentro" != "$limpo" ]; then echo "AVISO: há um token dentro do valor, com outro texto em volta (${#dentro} caracteres de token)"; limpo="$dentro"; fi
           case "$limpo" in
             github_pat_*) echo "Formato: token fine-grained (github_pat_), ${#limpo} caracteres" ;;
             ghp_*) echo "Formato: token classic (ghp_), ${#limpo} caracteres" ;;
