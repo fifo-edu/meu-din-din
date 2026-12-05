@@ -40,7 +40,7 @@ O programa de computador avisa quando sai uma versão nova. Ele mostra uma faixa
 **Configurar uma vez:**
 1. Crie o repositório **público** `fifo-edu/meu-din-din-versoes`, com um README. Ele guarda só os instaladores.
 2. Crie um token "fine-grained" só para esse repositório, com Contents em Read and write.
-3. Salve o token como o segredo `VERSOES_TOKEN` no repositório privado `meu-din-din`.
+3. Salve o token como o segredo `ATUALIZA` (ou `VERSOES_TOKEN`) no repositório privado `meu-din-din`.
 
 **Publicar uma versão:**
 1. Troque o número em `meu_din_din/__init__.py`. Ele é o único lugar da versão, e os instaladores leem dele.
