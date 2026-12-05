@@ -9,8 +9,12 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
-      versao:
-        description: "Versão para publicar como Release em rascunho (vazio = só gerar os arquivos)"
+      publicar:
+        description: "Publicar esta versão (rascunho aqui e versão pública no repositório de versões)"
+        type: boolean
+        default: false
+      notas:
+        description: "O que mudou (aparece no aviso de nova versão)"
         required: false
         default: ""
 
@@ -63,7 +67,8 @@ jobs:
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $iscc instaladores\windows\meu-din-din.iss
+          $versao = python -c "import meu_din_din; print(meu_din_din.__version__)"
+          & $iscc "/DVersao=$versao" instaladores\windows\meu-din-din.iss
 
       - name: Teste de atualização no Windows (instala por cima com o programa aberto)
         if: runner.os == 'Windows'
@@ -97,18 +102,64 @@ jobs:
           path: dist/instaladores/*
 
   publicar:
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.versao != ''
+    # Rascunho no repositório privado + versão pública (com versao.json) no repositório de versões.
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publicar
     needs: construir
     runs-on: ubuntu-latest
+    env:
+      REPO_VERSOES: fifo-edu/meu-din-din-versoes
+      TEM_TOKEN_VERSOES: ${{ secrets.VERSOES_TOKEN != '' }}
     steps:
+      - uses: actions/checkout@v4
+      - name: Versão
+        id: v
+        run: echo "versao=$(grep -oP '__version__ = "\K[^"]+' meu_din_din/__init__.py)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
-          path: instaladores
+          path: instaladores-prontos
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - name: versao.json (o que o programa lê para avisar de nova versão)
+        env:
+          VERSAO: ${{ steps.v.outputs.versao }}
+          NOTAS: ${{ inputs.notas }}
+        run: |
+          python3 - <<'PY'
+          import json, os, datetime
+          v = os.environ["VERSAO"]; repo = os.environ["REPO_VERSOES"]
+          base = f"https://github.com/{repo}/releases/download/v{v}/"
+          arquivos = {
+              "windows": f"MeuDinDin-{v}-windows-instalador.exe",
+              "macos-apple-silicon": f"MeuDinDin-{v}-macos-apple-silicon.dmg",
+              "macos-intel": f"MeuDinDin-{v}-macos-intel.dmg",
+              "linux": f"MeuDinDin-{v}-linux-amd64.deb",
+          }
+          existentes = set(os.listdir("instaladores-prontos"))
+          dados = {
+              "versao": v,
+              "publicado": datetime.date.today().isoformat(),
+              "notas": os.environ.get("NOTAS") or "",
+              "pagina": f"https://github.com/{repo}/releases/latest",
+              "downloads": {k: base + n for k, n in arquivos.items() if n in existentes},
+          }
+          json.dump(dados, open("instaladores-prontos/versao.json", "w"), ensure_ascii=False, indent=2)
+          print(json.dumps(dados, ensure_ascii=False, indent=2))
+          PY
+      - name: Rascunho no repositório do projeto
+        uses: softprops/action-gh-release@v2
         with:
-          files: instaladores/*
+          files: instaladores-prontos/*
           draft: true
-          tag_name: ${{ inputs.versao != '' && format('v{0}', inputs.versao) || github.ref_name }}
+          tag_name: v${{ steps.v.outputs.versao }}
           target_commitish: ${{ github.sha }}
-          name: Meu Din Din ${{ inputs.versao != '' && format('v{0}', inputs.versao) || github.ref_name }}
+          name: Meu Din Din v${{ steps.v.outputs.versao }}
+      - name: Versão pública (repositório de versões)
+        if: env.TEM_TOKEN_VERSOES == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: ${{ env.REPO_VERSOES }}
+          token: ${{ secrets.VERSOES_TOKEN }}
+          files: instaladores-prontos/*
+          tag_name: v${{ steps.v.outputs.versao }}
+          name: Meu Din Din ${{ steps.v.outputs.versao }}
+          body: ${{ inputs.notas }}
+          make_latest: true

@@ -4,7 +4,7 @@
 #   MDD_ASSINATURA="Developer ID Application: Big Service Soluções em Informática Ltda (TIME)"
 #   MDD_PERFIL_NOTARIZACAO=perfil-salvo-com-notarytool-store-credentials
 set -euo pipefail
-VERSAO=0.1.1
+VERSAO=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' meu_din_din/__init__.py)
 APP="dist/Meu Din Din.app"
 SAIDA="dist/instaladores/MeuDinDin-$VERSAO-macos.dmg"
 mkdir -p dist/instaladores

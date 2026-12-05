@@ -1,9 +1,12 @@
 ; Instalador do Meu Din Din para Windows (Inno Setup 6).
 ; Gere antes o programa com o PyInstaller (dist\MeuDinDin) e rode, na raiz do projeto:
-;   iscc instaladores\windows\meu-din-din.iss
+;   iscc /DVersao=0.1.2 instaladores\windows\meu-din-din.iss
 
 #define Nome "Meu Din Din"
-#define Versao "0.1.1"
+; A versão vem de meu_din_din/__init__.py (o workflow passa /DVersao=...).
+#ifndef Versao
+  #define Versao "0.0.0"
+#endif
 #define Editora "Big Service Soluções em Informática Ltda"
 
 [Setup]

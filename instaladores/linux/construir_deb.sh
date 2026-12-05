@@ -2,7 +2,7 @@
 # Gera o pacote .deb (Ubuntu, Debian, Mint) e um .tar.gz para as outras distribuições.
 # Rode na raiz do projeto depois do PyInstaller.
 set -euo pipefail
-VERSAO=0.1.1
+VERSAO=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' meu_din_din/__init__.py)
 ARQ=$(dpkg --print-architecture 2>/dev/null || echo amd64)
 SAIDA=dist/instaladores
 mkdir -p "$SAIDA"

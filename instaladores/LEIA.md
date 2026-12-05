@@ -29,6 +29,28 @@ Basta rodar o instalador da versão nova, como numa primeira instalação. O cof
 - **macOS:** arraste o app novo para Aplicativos e escolha "Substituir".
 - **Linux:** `sudo apt install ./MeuDinDin-<versão>-linux-amd64.deb`. O pacote novo substitui o antigo.
 
+## Aviso de nova versão
+
+O programa de computador avisa quando sai uma versão nova. Ele mostra uma faixa no topo da tela com o link de download.
+
+- **Como consulta:** uma vez por dia, ele lê `https://github.com/fifo-edu/meu-din-din-versoes/releases/latest/download/versao.json`. Nada do usuário é enviado, e cada consulta aparece no registro de saídas.
+- **Como desligar:** em Privacidade, no interruptor "Procurar atualizações".
+- **O que ele não faz:** não baixa nem instala nada sozinho.
+
+**Configurar uma vez:**
+1. Crie o repositório **público** `fifo-edu/meu-din-din-versoes`, com um README. Ele guarda só os instaladores.
+2. Crie um token "fine-grained" só para esse repositório, com Contents em Read and write.
+3. Salve o token como o segredo `VERSOES_TOKEN` no repositório privado `meu-din-din`.
+
+**Publicar uma versão:**
+1. Troque o número em `meu_din_din/__init__.py`. Ele é o único lugar da versão, e os instaladores leem dele.
+2. Em Actions › Instaladores › Run workflow, marque **publicar** e escreva em **notas** o que mudou.
+3. O workflow testa, gera os instaladores e faz duas publicações:
+   - um rascunho no repositório privado;
+   - a versão pública, com o `versao.json`, no repositório de versões.
+
+   Os programas instalados avisam em até um dia.
+
 ## O que sai para cada sistema
 
 | Sistema | Arquivo | Instalação |
@@ -87,12 +109,7 @@ bash instaladores/macos/construir_dmg.sh
 ## Antes de publicar
 
 - O e-mail do mantenedor no `.deb` é provisório (`suporte@meudindin.invalid`). Troque-o em `instaladores/linux/construir_deb.sh`.
-- A versão (0.1.1) aparece em cinco lugares:
-  - `pyproject.toml`
-  - `instaladores/meu-din-din.spec`
-  - `instaladores/windows/meu-din-din.iss` e `versao.txt`
-  - `instaladores/macos/construir_dmg.sh`
-  - `instaladores/linux/construir_deb.sh`
+- A versão fica só em `meu_din_din/__init__.py`. O `.spec`, o Inno Setup e os scripts do Mac e do Linux leem dela.
 
 ## Arquivos
 

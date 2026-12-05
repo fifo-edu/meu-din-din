@@ -51,6 +51,11 @@ WhatsApp e por e-mail. O aviso não leva dado pessoal, só a finalidade, o
 motivo e a hora. Se um canal de aviso falhar, o outro é tentado e a falha
 fica registrada; o envio continua bloqueado.
 
+Finalidade "verificar_atualizacao" (programa de computador): uma vez por dia, só se
+o interruptor "Procurar atualizações" estiver ligado, o programa lê um arquivo
+público com o número da última versão. Nada do usuário é enviado; cada consulta
+entra no registro (P6). O programa só avisa e mostra o link: não baixa nem instala nada.
+
 ## P10. Ofertas escolhidas no computador
 O app pode mostrar ofertas de parceiros (como forma de se manter gratuito), mas:
 o catálogo é o mesmo para todos, a escolha de qual oferta mostrar é feita no

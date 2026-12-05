@@ -63,10 +63,29 @@ def _reais(centavos: int | None) -> float | None:
 class API:
     """Consultas usadas pelo frontend. Separadas do HTTP para facilitar os testes."""
 
-    def __init__(self, cofre: Cofre, pasta_dados: Path | None = None, pasta_importar: Path | None = None):
+    def __init__(self, cofre: Cofre, pasta_dados: Path | None = None, pasta_importar: Path | None = None,
+                 atualizador=None):
         self.cofre = cofre
+        self.atualizador = atualizador
         self.pasta_dados = pasta_dados
         self.pasta_importar = pasta_importar
+
+    def atualizacao(self) -> dict:
+        if self.atualizador is None:
+            return {"ligado": False, "disponivel": False}
+        return {"disponivel": True, **self.atualizador.estado()}
+
+    def configurar_atualizacao(self, ligado) -> dict:
+        if self.atualizador is None:
+            raise LookupError("este servidor não procura atualizações")
+        if not isinstance(ligado, bool):
+            raise ValueError("ligado deve ser verdadeiro ou falso")
+        return {"disponivel": True, **self.atualizador.definir(ligado)}
+
+    def verificar_atualizacao(self) -> dict:
+        if self.atualizador is None:
+            raise LookupError("este servidor não procura atualizações")
+        return {"disponivel": True, **self.atualizador.verificar()}
 
     def pasta(self) -> dict:
         return {"caminho": str(self.pasta_importar) if self.pasta_importar else None}
@@ -465,6 +484,8 @@ def criar_servidor(api: API | Sessao, porta: int = 8765, pasta_web: Path = PASTA
                     self._json(api.ofertas())
                 elif url.path == "/api/auditoria":
                     self._json(api.auditoria())
+                elif url.path == "/api/atualizacao":
+                    self._json(api.atualizacao())
                 elif url.path == "/api/pasta":
                     self._json(api.pasta())
                 elif url.path == "/api/importacoes":
@@ -518,6 +539,10 @@ def criar_servidor(api: API | Sessao, porta: int = 8765, pasta_web: Path = PASTA
                     self._json(api.ocultar_oferta(mo.group(1)))
                 elif caminho == "/api/importar":
                     self._json(api.importar(corpo.get("nome", ""), corpo.get("dados", "")))
+                elif caminho == "/api/atualizacao":
+                    self._json(api.configurar_atualizacao(corpo.get("ligado")))
+                elif caminho == "/api/atualizacao/verificar":
+                    self._json(api.verificar_atualizacao())
                 elif caminho == "/api/pasta/abrir":
                     self._json(api.abrir_pasta())
                 elif urlparse(self.path).path == "/api/orcamento":

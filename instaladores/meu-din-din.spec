@@ -4,7 +4,8 @@ import sys
 from pathlib import Path
 
 RAIZ = Path(SPECPATH).parent
-VERSAO = "0.1.1"
+import re as _re
+VERSAO = _re.search(r'__version__ = "([^"]+)"', (RAIZ / "meu_din_din" / "__init__.py").read_text()).group(1)
 EDITORA = "Big Service Soluções em Informática Ltda"
 
 dados = [
@@ -14,6 +15,17 @@ dados = [
     (str(RAIZ / "web" / "fontes"), "web/fontes"),
     (str(RAIZ / "meu_din_din" / "ofertas_catalogo.json"), "meu_din_din"),
 ]
+
+def _versao_windows() -> str:
+    """Gera os dados de versão do .exe a partir de meu_din_din/__init__.py."""
+    n = (tuple(int(x) for x in VERSAO.split(".")) + (0, 0, 0, 0))[:4]
+    modelo = (RAIZ / "instaladores" / "windows" / "versao.txt").read_text(encoding="utf-8")
+    texto = modelo.replace("(0, 1, 1, 0)", str(n)).replace("0.1.1", VERSAO)
+    saida = Path(workpath) / "versao_windows.txt"
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    saida.write_text(texto, encoding="utf-8")
+    return str(saida)
+
 
 a = Analysis(
     [str(RAIZ / "instaladores" / "iniciar.py")],
@@ -31,7 +43,7 @@ exe = EXE(
     name="MeuDinDin",
     console=False,            # sem janela de terminal
     icon=icone,
-    version=str(RAIZ / "instaladores" / "windows" / "versao.txt") if sys.platform == "win32" else None,
+    version=_versao_windows() if sys.platform == "win32" else None,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="MeuDinDin")
 

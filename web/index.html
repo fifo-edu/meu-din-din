@@ -15,6 +15,7 @@
    TYPE Instrument Serif para valores, Manrope para o resto
    LAYOUT trilho de navegação à esquerda; no celular, abas no topo e tudo empilhado */
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1311);--ink:light-dark(#14201c,#e6efeb);--mute:light-dark(#5b6b65,#93a59e);--line:light-dark(#dfe7e3,#22302b);--panel:light-dark(#f6faf8,#121c19);--g:light-dark(#2e9a70,#5fd3a8);--gd:light-dark(#1f7a57,#7fe0bb);--gbg:light-dark(#eef8f3,#11201b);--gl:light-dark(#e6f5ee,#173027);--red:light-dark(#d6453d,#ff7a6e);--gold:light-dark(#a3781c,#e0b552)}
+[hidden]{display:none!important}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
@@ -50,6 +51,9 @@ nav a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visibl
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--g);margin-right:6px}
 main{min-width:0}
 .filtro{position:absolute;right:16px;bottom:6px;z-index:5}
+.versao-nova{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px auto 0;max-width:1180px;padding:10px 14px;border-radius:12px;background:var(--gl);border:1px solid color-mix(in srgb,var(--g) 35%,transparent);font-size:14px}
+.versao-nova b{color:var(--gd)}.versao-nova .notas{color:var(--mute);flex:1 1 220px}
+.versao-nova a{font-weight:600;color:var(--gd)}
 .importar{position:absolute;left:16px;bottom:6px;z-index:5}
 .importar .ipan{position:absolute;left:0;top:calc(100% + 6px);width:min(340px,calc(100vw - 32px));background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.12);display:grid;gap:10px;font-size:14px}
 .importar .ipan p{margin:0;color:var(--mute)}
@@ -230,6 +234,7 @@ section[hidden]{display:none}
 </div>
 </nav>
 <main>
+<div class="versao-nova" id="versao-nova" role="status" hidden><span><b>Nova versão <span id="vn-num"></span> disponível.</b></span><span class="notas" id="vn-notas"></span><a id="vn-link" target="_blank" rel="noopener noreferrer">Baixar</a><button type="button" id="vn-depois">Depois</button></div>
 <section id="v-painel">
   <div class="band note">
     <svg class="gui" id="gui" aria-hidden="true"></svg>
@@ -321,6 +326,7 @@ section[hidden]{display:none}
     <div>
       <div class="sw"><div><b>Ajuda da IA</b><p>Desligada, nada sai e as regras locais continuam classificando.</p></div><input type="checkbox" class="tg" id="t-ia" checked aria-label="Ajuda da IA"></div>
       <div class="sw"><div><b>Pesquisa de estabelecimentos</b><p>Só o nome do estabelecimento, já anonimizado.</p></div><input type="checkbox" class="tg" id="t-web" checked aria-label="Pesquisa de estabelecimentos"></div>
+      <div class="sw" id="sw-atualizar" hidden><div><b>Procurar atualizações</b><p id="at-desc">Uma vez por dia o programa lê qual é a última versão. Nada seu é enviado, e cada consulta aparece no registro.</p></div><input type="checkbox" class="tg" id="t-atualizar" aria-label="Procurar atualizações"></div>
       <div class="sw"><div><b>Alerta por WhatsApp</b><p>Consulta não pedida avisa na hora.</p></div><input type="checkbox" class="tg" id="t-wa" checked aria-label="Alerta por WhatsApp"></div>
       <div class="sw"><div><b>Alerta por e-mail</b><p>Mesmo aviso, pelo segundo canal.</p></div><input type="checkbox" class="tg" id="t-em" checked aria-label="Alerta por e-mail"></div>
     </div>
@@ -553,6 +559,32 @@ const aulas = [
   ['Cartão de crédito sem susto','A fatura é dinheiro que já saiu. Olhe o saldo consolidado (contas menos faturas), não só o saldo da conta.']
 ];
 $('aulas').innerHTML = aulas.map(([h,p])=>`<details><summary>${esc(h)}</summary><p>${esc(p)}</p></details>`).join('');
+
+/* ---- Nova versão (P9: só com o interruptor ligado; nada do usuário é enviado) ---- */
+if (LOCAL && !APP) {
+  let at = null;
+  try { at = api('GET', '/api/atualizacao'); } catch (_) {}
+  if (at && at.disponivel) {
+    $('sw-atualizar').hidden = false;
+    const desenharAt = e => {
+      $('t-atualizar').checked = !!e.ligado;
+      const quando = e.verificado_em ? new Date(e.verificado_em).toLocaleString('pt-BR', {dateStyle:'short', timeStyle:'short'}) : '';
+      $('at-desc').textContent = 'Uma vez por dia o programa lê qual é a última versão. Nada seu é enviado, e cada consulta aparece no registro. ' +
+        `Você está na versão ${e.atual}.` + (e.ligado && quando ? (e.erro ? ` Última tentativa ${quando}: ${e.erro}.` : ` Última consulta: ${quando}.`) : '');
+      const n = e.nova, oculta = n && sessionStorage.getItem('mdd-versao-depois') === n.versao;
+      $('versao-nova').hidden = !n || oculta;
+      if (n && !oculta) {
+        $('vn-num').textContent = n.versao; $('vn-notas').textContent = n.notas || '';
+        $('vn-link').href = n.link || n.pagina || '#';
+      }
+    };
+    desenharAt(at);
+    $('t-atualizar').addEventListener('change', e => {
+      try { desenharAt(api('POST', '/api/atualizacao', {ligado: e.target.checked})); } catch (err) { e.target.checked = !e.target.checked; }
+    }, {signal: SINAL});
+    $('vn-depois').addEventListener('click', () => { sessionStorage.setItem('mdd-versao-depois', $('vn-num').textContent); $('versao-nova').hidden = true; }, {signal: SINAL});
+  }
+}
 
 /* ---- Importar extratos ---- */
 {

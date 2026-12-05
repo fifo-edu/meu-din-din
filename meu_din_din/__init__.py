@@ -1,1 +1,3 @@
 """Meu Din Din: finanças pessoais locais."""
+
+__version__ = "0.1.2"

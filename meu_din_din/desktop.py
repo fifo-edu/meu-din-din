@@ -26,6 +26,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+from .atualizacao import Atualizador
 from .cofre import Cofre, SenhaIncorreta
 from .servidor import API, Sessao, criar_servidor
 from .vigia import Vigia
@@ -84,6 +85,8 @@ def main() -> int:
 
     pasta.mkdir(parents=True, exist_ok=True)
     arquivo = dados / "cofre.mdd"
+    atualizador = Atualizador(dados)
+    atualizador.iniciar()
     estado: dict = {}
 
     def abrir(senha: str) -> API:
@@ -99,7 +102,7 @@ def main() -> int:
         vigia.iniciar()
         estado.update(cofre=cofre, vigia=vigia)
         logging.info("cofre aberto")
-        return API(cofre, dados, pasta)
+        return API(cofre, dados, pasta, atualizador)
 
     def travar() -> None:
         vigia, cofre = estado.pop("vigia", None), estado.pop("cofre", None)
