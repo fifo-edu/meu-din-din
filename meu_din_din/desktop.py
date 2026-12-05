@@ -99,7 +99,7 @@ def main() -> int:
         vigia.iniciar()
         estado.update(cofre=cofre, vigia=vigia)
         logging.info("cofre aberto")
-        return API(cofre, dados)
+        return API(cofre, dados, pasta)
 
     def travar() -> None:
         vigia, cofre = estado.pop("vigia", None), estado.pop("cofre", None)

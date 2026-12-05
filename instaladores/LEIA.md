@@ -25,10 +25,10 @@ Desinstalar o programa não apaga o cofre nem os extratos.
 
 | Sistema | Arquivo | Instalação |
 |---|---|---|
-| Windows 10/11 (64 bits) | `MeuDinDin-0.1.0-windows-instalador.exe` | Assistente em português. Instala só para o usuário, sem pedir administrador. Cria atalhos e pode abrir junto com o Windows. |
-| macOS 11 ou mais novo | `MeuDinDin-0.1.0-macos-apple-silicon.dmg` e `MeuDinDin-0.1.0-macos-intel.dmg` | Arrastar para Aplicativos. |
-| Linux (Ubuntu, Debian, Mint) | `MeuDinDin-0.1.0-linux-amd64.deb` | Abrir o arquivo com duplo clique, ou rodar `sudo apt install ./MeuDinDin-0.1.0-linux-amd64.deb`. |
-| Outras distribuições Linux | `MeuDinDin-0.1.0-linux-amd64.tar.gz` | Descompactar e rodar `MeuDinDin/MeuDinDin`. |
+| Windows 10/11 (64 bits) | `MeuDinDin-0.1.1-windows-instalador.exe` | Assistente em português. Instala só para o usuário, sem pedir administrador. Cria atalhos e pode abrir junto com o Windows. |
+| macOS 11 ou mais novo | `MeuDinDin-0.1.1-macos-apple-silicon.dmg` e `MeuDinDin-0.1.1-macos-intel.dmg` | Arrastar para Aplicativos. |
+| Linux (Ubuntu, Debian, Mint) | `MeuDinDin-0.1.1-linux-amd64.deb` | Abrir o arquivo com duplo clique, ou rodar `sudo apt install ./MeuDinDin-0.1.1-linux-amd64.deb`. |
+| Outras distribuições Linux | `MeuDinDin-0.1.1-linux-amd64.tar.gz` | Descompactar e rodar `MeuDinDin/MeuDinDin`. |
 
 Cada instalador só pode ser gerado no próprio sistema. O caminho mais simples é o GitHub Actions, que gera os três de uma vez.
 
@@ -38,7 +38,7 @@ O arquivo `.github/workflows/instaladores.yml` já está pronto.
 
 1. Suba o projeto para um repositório privado no GitHub.
 2. Na aba **Actions**, rode **Instaladores** com o botão "Run workflow". Os arquivos aparecem em "Artifacts" no fim da execução.
-3. Para lançar uma versão, crie uma tag, por exemplo `git tag v0.1.0` seguido de `git push --tags`. O workflow cria uma Release em rascunho com os instaladores anexados.
+3. Para lançar uma versão, crie uma tag, por exemplo `git tag v0.1.1` seguido de `git push --tags`. O workflow cria uma Release em rascunho com os instaladores anexados.
 
 ## Gerar na própria máquina
 
@@ -79,7 +79,7 @@ bash instaladores/macos/construir_dmg.sh
 ## Antes de publicar
 
 - O e-mail do mantenedor no `.deb` é provisório (`suporte@meudindin.invalid`). Troque-o em `instaladores/linux/construir_deb.sh`.
-- A versão (0.1.0) aparece em cinco lugares:
+- A versão (0.1.1) aparece em cinco lugares:
   - `pyproject.toml`
   - `instaladores/meu-din-din.spec`
   - `instaladores/windows/meu-din-din.iss` e `versao.txt`

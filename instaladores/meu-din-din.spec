@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 RAIZ = Path(SPECPATH).parent
-VERSAO = "0.1.0"
+VERSAO = "0.1.1"
 EDITORA = "Big Service Soluções em Informática Ltda"
 
 dados = [

@@ -3,7 +3,7 @@
 ;   iscc instaladores\windows\meu-din-din.iss
 
 #define Nome "Meu Din Din"
-#define Versao "0.1.0"
+#define Versao "0.1.1"
 #define Editora "Big Service Soluções em Informática Ltda"
 
 [Setup]

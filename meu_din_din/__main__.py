@@ -42,7 +42,7 @@ def main() -> int:
     vigia = Vigia(cofre, a.pasta, apagar_originais=a.apagar_originais)
     vigia.varrer()
     vigia.iniciar()
-    servidor = criar_servidor(API(cofre, a.dados), a.porta)
+    servidor = criar_servidor(API(cofre, a.dados, a.pasta), a.porta)
     print(f"Meu Din Din em http://127.0.0.1:{a.porta}  ·  coloque os OFX em {a.pasta}")
     try:
         servidor.serve_forever()

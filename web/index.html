@@ -50,6 +50,12 @@ nav a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visibl
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--g);margin-right:6px}
 main{min-width:0}
 .filtro{position:absolute;right:16px;bottom:6px;z-index:5}
+.importar{position:absolute;left:16px;bottom:6px;z-index:5}
+.importar .ipan{position:absolute;left:0;top:calc(100% + 6px);width:min(340px,calc(100vw - 32px));background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.12);display:grid;gap:10px;font-size:14px}
+.importar .ipan p{margin:0;color:var(--mute)}
+.importar .ipan code{font-size:12px;word-break:break-all;color:var(--ink)}
+.importar .ipan .acts{display:flex;gap:8px;flex-wrap:wrap}
+.importar .ires{white-space:pre-line;color:var(--ink)}
 .fbtn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;background:var(--bg)}
 .fbtn svg{width:16px;height:16px}
 .fbtn .n{display:none;min-width:18px;height:18px;border-radius:9px;background:var(--g);color:var(--bg);font-size:11px;line-height:18px;text-align:center;padding:0 5px}
@@ -200,6 +206,16 @@ section[hidden]{display:none}
   <div class="grupo e"><a href="#painel">Painel</a><a href="#todo-mes">Todo Mês</a><a href="#orcamento">Orçamento</a><a href="#lancamentos">Lançamentos</a></div>
   <span class="meio" aria-hidden="true"></span>
   <div class="grupo d"><a href="#dividas">Dívidas</a><a href="#conselhos">Conselhos</a><a href="#relatorio">Relatório</a><a href="#privacidade">Privacidade</a></div>
+<div class="importar" id="importar">
+  <button class="fbtn" id="ibtn" aria-expanded="false" aria-controls="ipan" title="Importar extratos OFX"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>Importar</button>
+  <div class="ipan" id="ipan" hidden>
+    <p>Escolha os arquivos OFX que você baixou do banco ou do cartão.</p>
+    <div class="acts"><button class="pri" id="i-escolher">Escolher arquivos OFX</button><button id="i-pasta" hidden>Abrir a pasta Importar</button></div>
+    <input type="file" id="i-arquivo" accept=".ofx,.OFX,application/x-ofx" multiple hidden>
+    <p id="i-onde" hidden>Você também pode salvar os arquivos direto na pasta<br><code id="i-caminho"></code><br>Eles são importados sozinhos em poucos segundos.</p>
+    <p class="ires" id="i-res" role="status"></p>
+  </div>
+</div>
 <div class="filtro">
   <button class="fbtn" id="fbtn" aria-expanded="false" aria-controls="fpan" title="Filtros"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5z"/></svg>Filtro<span class="n" id="fn">0</span></button>
   <div class="fpan" id="fpan" hidden>
@@ -537,6 +553,49 @@ const aulas = [
   ['Cartão de crédito sem susto','A fatura é dinheiro que já saiu. Olhe o saldo consolidado (contas menos faturas), não só o saldo da conta.']
 ];
 $('aulas').innerHTML = aulas.map(([h,p])=>`<details><summary>${esc(h)}</summary><p>${esc(p)}</p></details>`).join('');
+
+/* ---- Importar extratos ---- */
+{
+  const ibtn = $('ibtn'), ipan = $('ipan');
+  if (APP) {
+    // No celular, o botão abre direto o seletor de arquivos do app.
+    ibtn.addEventListener('click', () => { const b = document.getElementById('app-importar'); if (b) b.click(); }, {signal: SINAL});
+  } else {
+    const abrir = v => { ipan.hidden = !v; ibtn.setAttribute('aria-expanded', String(v)); };
+    ibtn.addEventListener('click', e => { e.stopPropagation(); abrir(ipan.hidden); }, {signal: SINAL});
+    document.addEventListener('click', e => { if (!$('importar').contains(e.target)) abrir(false); }, {signal: SINAL});
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') abrir(false); }, {signal: SINAL});
+    if (LOCAL) {
+      try {
+        const p = api('GET', '/api/pasta');
+        if (p.caminho) { $('i-caminho').textContent = p.caminho; $('i-onde').hidden = false; $('i-pasta').hidden = false; }
+      } catch (_) {}
+      $('i-pasta').addEventListener('click', () => { try { api('POST', '/api/pasta/abrir', {}); } catch (e) { $('i-res').textContent = String(e.message || e); } }, {signal: SINAL});
+    }
+    $('i-escolher').addEventListener('click', () => {
+      if (!LOCAL) { $('i-res').textContent = 'Esta é a versão de demonstração. No programa instalado, os arquivos entram no seu cofre.'; return; }
+      $('i-arquivo').click();
+    }, {signal: SINAL});
+    $('i-arquivo').addEventListener('change', async e => {
+      const arquivos = [...e.target.files]; e.target.value = '';
+      if (!arquivos.length) return;
+      $('i-res').textContent = 'Importando…';
+      const linhas = []; let algum = false;
+      for (const f of arquivos) {
+        try {
+          const b = new Uint8Array(await f.arrayBuffer()); let bin = '';
+          for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+          const r = api('POST', '/api/importar', {nome: f.name, dados: btoa(bin)});
+          if (r.situacao === 'importado') { algum = algum || r.novos > 0; linhas.push(`${f.name}: ${r.novos} lançamentos novos${r.instituicoes.length ? ' (' + r.instituicoes.join(', ') + ')' : ''}.`); }
+          else if (r.situacao === 'ja_importado') linhas.push(`${f.name}: já tinha sido importado.`);
+          else linhas.push(`${f.name}: não é um OFX válido (${r.erro}).`);
+        } catch (err) { linhas.push(`${f.name}: ${err.message || err}`); }
+      }
+      $('i-res').textContent = linhas.join('\n') + (algum ? '\nAtualizando a tela…' : '');
+      if (algum) setTimeout(() => location.reload(), 1600);
+    }, {signal: SINAL});
+  }
+}
 
 /* ---- Privacidade ---- */
 $('log').innerHTML = `<thead><tr><th>Hora</th><th>Evento</th><th>Finalidade e conteúdo</th></tr></thead><tbody>` +

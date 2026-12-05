@@ -10,9 +10,14 @@ Camadas de segurança:
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
+import os
 import re
 import secrets
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -24,9 +29,12 @@ from urllib.parse import parse_qs, urlparse
 
 from . import categorias, ofertas
 from .cofre import Cofre
+from .importador import importar_bytes
 
 # Fora da meta de gastos variáveis: contas fixas, receitas, faturas, investimentos e transferências.
 CATEGORIAS_FIXAS = tuple(sorted(categorias.FIXAS | categorias.FORA_DOS_GASTOS | {"Transferência"}))
+
+MAX_IMPORTAR = 20 * 1024 * 1024   # um OFX em base64 dentro de JSON
 
 PASTA_WEB = Path(__file__).resolve().parent.parent / "web"
 
@@ -55,9 +63,39 @@ def _reais(centavos: int | None) -> float | None:
 class API:
     """Consultas usadas pelo frontend. Separadas do HTTP para facilitar os testes."""
 
-    def __init__(self, cofre: Cofre, pasta_dados: Path | None = None):
+    def __init__(self, cofre: Cofre, pasta_dados: Path | None = None, pasta_importar: Path | None = None):
         self.cofre = cofre
         self.pasta_dados = pasta_dados
+        self.pasta_importar = pasta_importar
+
+    def pasta(self) -> dict:
+        return {"caminho": str(self.pasta_importar) if self.pasta_importar else None}
+
+    def abrir_pasta(self) -> dict:
+        """Abre a pasta de importação no gerenciador de arquivos do computador."""
+        if not self.pasta_importar:
+            raise LookupError("este servidor não tem pasta de importação")
+        self.pasta_importar.mkdir(parents=True, exist_ok=True)
+        alvo = str(self.pasta_importar)
+        if sys.platform == "win32":
+            os.startfile(alvo)  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", alvo],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return {"ok": True}
+
+    def importar(self, nome: str, dados_b64: str) -> dict:
+        """Importa um OFX escolhido na tela (o mesmo caminho dos arquivos da pasta)."""
+        nome = Path(str(nome or "extrato.ofx")).name[:120] or "extrato.ofx"
+        try:
+            bruto = base64.b64decode(dados_b64 or "", validate=True)
+        except (binascii.Error, ValueError):
+            raise ValueError("arquivo inválido") from None
+        if not bruto:
+            raise ValueError("arquivo vazio")
+        r = importar_bytes(self.cofre, bruto, nome)
+        return {"arquivo": r.arquivo, "situacao": r.situacao, "novos": r.novos,
+                "repetidos": r.repetidos, "instituicoes": list(r.instituicoes), "erro": r.erro}
 
     def contas(self) -> list[dict]:
         linhas = self.cofre.consultar(
@@ -427,6 +465,8 @@ def criar_servidor(api: API | Sessao, porta: int = 8765, pasta_web: Path = PASTA
                     self._json(api.ofertas())
                 elif url.path == "/api/auditoria":
                     self._json(api.auditoria())
+                elif url.path == "/api/pasta":
+                    self._json(api.pasta())
                 elif url.path == "/api/importacoes":
                     self._json(api.importacoes())
                 else:
@@ -436,7 +476,8 @@ def criar_servidor(api: API | Sessao, porta: int = 8765, pasta_web: Path = PASTA
 
         def do_POST(self):
             # Lê o corpo antes de qualquer recusa: responder sem ler faz o Windows derrubar a conexão.
-            tamanho = min(int(self.headers.get("Content-Length", 0) or 0), 64 * 1024)
+            limite = MAX_IMPORTAR if urlparse(self.path).path == "/api/importar" else 64 * 1024
+            tamanho = min(int(self.headers.get("Content-Length", 0) or 0), limite)
             bruto = self.rfile.read(tamanho) if tamanho > 0 else b""
             if not self._host_ok():
                 return
@@ -475,6 +516,10 @@ def criar_servidor(api: API | Sessao, porta: int = 8765, pasta_web: Path = PASTA
                     self._json(api.corrigir_categoria(int(mc.group(1)), corpo.get("categoria", "")))
                 elif mo := re.fullmatch(r"/api/ofertas/([a-z0-9-]+)/ocultar", urlparse(self.path).path):
                     self._json(api.ocultar_oferta(mo.group(1)))
+                elif caminho == "/api/importar":
+                    self._json(api.importar(corpo.get("nome", ""), corpo.get("dados", "")))
+                elif caminho == "/api/pasta/abrir":
+                    self._json(api.abrir_pasta())
                 elif urlparse(self.path).path == "/api/orcamento":
                     self._json(api.salvar_orcamento(corpo.get("mes", ""), corpo.get("meta"),
                                                     corpo.get("categorias")))

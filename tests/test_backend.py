@@ -380,3 +380,35 @@ def test_sessao_travada_abre_trava_e_encerra(tmp_path):
     assert pedir("POST", "/api/encerrar", {})[0] == 200
     assert encerrado.wait(5)
     srv.server_close()
+
+
+def test_importar_pela_tela(tmp_path):
+    import base64
+    from pathlib import Path
+    amostra = Path(__file__).resolve().parent.parent / "amostras" / "itau.ofx"
+    c = Cofre(tmp_path / "cofre.mdd", SENHA)
+    api = API(c, tmp_path, tmp_path / "Importar")
+    assert api.pasta() == {"caminho": str(tmp_path / "Importar")}
+    dados = base64.b64encode(amostra.read_bytes()).decode()
+    r = api.importar("../../itau.ofx", dados)          # o nome não pode virar caminho
+    assert r["situacao"] == "importado" and r["novos"] > 0 and r["arquivo"] == "itau.ofx"
+    assert api.importar("itau.ofx", dados)["situacao"] == "ja_importado"
+    assert api.importar("x.ofx", base64.b64encode(b"nada de ofx aqui").decode())["situacao"] == "erro"
+    with pytest.raises(ValueError):
+        api.importar("x.ofx", "%%%não é base64")
+    assert API(c, tmp_path).pasta() == {"caminho": None}
+
+    srv = criar_servidor(api, 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    porta = srv.server_address[1]
+    corpo = json.dumps({"nome": "Nubank.ofx", "dados": base64.b64encode(
+        (amostra.parent / "Nubank_2026-12.ofx").read_bytes()).decode()}).encode()
+    for token, esperado in (("", 403), (srv.token, 200)):
+        h = http.client.HTTPConnection("127.0.0.1", porta)
+        h.request("POST", "/api/importar", corpo, {"Host": f"127.0.0.1:{porta}", "X-MDD-Token": token,
+                                                   "Content-Type": "application/json"})
+        resp = h.getresponse()
+        assert resp.status == esperado
+        if esperado == 200:
+            assert json.loads(resp.read())["novos"] > 0
+    srv.shutdown(); srv.server_close()
