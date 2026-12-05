@@ -17,7 +17,12 @@ PASTA=$(mktemp -d)
 cp -R "$APP" "$PASTA/"
 ln -s /Applications "$PASTA/Aplicativos"
 rm -f "$SAIDA"
-hdiutil create -volname "Meu Din Din" -srcfolder "$PASTA" -ov -format UDZO "$SAIDA"
+# O hdiutil às vezes falha com "Resource busy" nas máquinas do GitHub: tenta de novo.
+for tentativa in 1 2 3 4 5; do
+  if hdiutil create -volname "Meu Din Din" -srcfolder "$PASTA" -ov -format UDZO "$SAIDA"; then break; fi
+  [[ $tentativa == 5 ]] && exit 1
+  echo "hdiutil falhou, tentando de novo ($tentativa)…"; sleep $((tentativa * 5))
+done
 rm -rf "$PASTA"
 
 if [[ -n "${MDD_ASSINATURA:-}" ]]; then
