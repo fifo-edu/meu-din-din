@@ -46,6 +46,9 @@ jobs:
       - name: Programa (PyInstaller)
         run: pyinstaller --noconfirm instaladores/meu-din-din.spec
 
+      - name: Teste do programa (abre, cria cofre, importa, trava e fecha)
+        run: python instaladores/teste_programa.py
+
       - name: Instalador Windows (Inno Setup)
         if: runner.os == 'Windows'
         shell: pwsh
