@@ -152,6 +152,13 @@ jobs:
           tag_name: v${{ steps.v.outputs.versao }}
           target_commitish: ${{ github.sha }}
           name: Meu Din Din v${{ steps.v.outputs.versao }}
+      - name: Conferir o token do repositório de versões
+        run: |
+          if [ "$TEM_TOKEN_VERSOES" != "true" ]; then
+            echo "::warning::O segredo VERSOES_TOKEN não chegou a este workflow; a versão pública não será publicada."
+          else
+            echo "Segredo VERSOES_TOKEN encontrado."
+          fi
       - name: Versão pública (repositório de versões)
         if: env.TEM_TOKEN_VERSOES == 'true'
         uses: softprops/action-gh-release@v2
