@@ -95,28 +95,75 @@ class API:
             raise LookupError("este servidor não procura atualizações")
         return {"disponivel": True, **self.atualizador.verificar()}
 
-    # ---- Dívidas: lançadas à mão + cheque especial (conta corrente com saldo negativo) ----
+    # ---- Dívidas, separadas por canal ----
+    # Automáticas: conta corrente com saldo negativo (até ser coberta) e fatura de cartão em aberto
+    # (só conta no total quando atrasada). À mão: empréstimos, boletos etc. Links a pagar: pessoas.
+    def _hoje(self) -> date:
+        return date.today()
+
     def dividas(self) -> list[dict]:
-        cfg = {r["conta_id"]: r for r in self.cofre.consultar(
-            "SELECT conta_id, juros_mes FROM dividas WHERE conta_id IS NOT NULL")}
+        hoje = self._hoje()
+        cfg = {r["conta_id"]: r for r in self.cofre.consultar("SELECT * FROM dividas WHERE conta_id IS NOT NULL")}
         res: list[dict] = []
+
+        def item(**k):
+            classe = k.pop("classe_salva", None) or ("atrasada" if k["atrasada"] else "em_dia")
+            base = {"id": None, "conta_id": None, "juros": None, "parcela": None, "pagas": None, "total": None,
+                    "encargos_30d": None, "vencimento": None, "cobranca_id": None}
+            base.update(k)
+            base["classificacao"] = classe
+            base["classificacao_auto"] = not k.get("_salva", False)
+            base.pop("_salva", None)
+            if "no_total" not in k:
+                base["no_total"] = True
+            return base
+
         for c in self.contas():
-            if c["tipo"] != "conta" or (c["saldo"] or 0) >= 0:
+            if (c["saldo"] or 0) >= 0:
                 continue
-            desde = (date.fromisoformat(c["saldo_data"]) if c["saldo_data"] else date.today()) - timedelta(days=30)
-            encargos = sum(-l["valor_centavos"] for l in self.cofre.consultar(
-                "SELECT valor_centavos, descricao FROM lancamentos WHERE conta_id=? AND data>=? AND valor_centavos<0",
-                (c["id"], desde.isoformat())) if ENCARGOS.search(l["descricao"] or ""))
-            res.append({"id": None, "origem": "cheque_especial", "conta_id": c["id"],
-                        "nome": f"Cheque especial · {c['nome']}", "saldo": round(-c["saldo"], 2),
-                        "juros": cfg.get(c["id"], {}).get("juros_mes"), "parcela": None, "pagas": None,
-                        "total": None, "encargos_30d": _reais(encargos)})
+            g = cfg.get(c["id"], {})
+            if c["tipo"] == "conta":
+                desde = (date.fromisoformat(c["saldo_data"]) if c["saldo_data"] else hoje) - timedelta(days=30)
+                encargos = sum(-l["valor_centavos"] for l in self.cofre.consultar(
+                    "SELECT valor_centavos, descricao FROM lancamentos WHERE conta_id=? AND data>=? AND valor_centavos<0",
+                    (c["id"], desde.isoformat())) if ENCARGOS.search(l["descricao"] or ""))
+                res.append(item(origem="cheque_especial", canal="conta", conta_id=c["id"],
+                                nome=f"Cheque especial · {c['nome']}", saldo=round(-c["saldo"], 2),
+                                juros=g.get("juros_mes"), encargos_30d=_reais(encargos), atrasada=False,
+                                classe_salva=g.get("classificacao"), _salva=bool(g.get("classificacao"))))
+            else:
+                dia = int(g["vencimento"]) if (g.get("vencimento") or "").isdigit() else None
+                atrasada = False
+                if dia:
+                    import calendar
+                    venc = hoje.replace(day=min(dia, calendar.monthrange(hoje.year, hoje.month)[1]))
+                    if hoje > venc:
+                        atrasada = not self.cofre.consultar(
+                            "SELECT 1 FROM lancamentos WHERE categoria='Pagamento de fatura' AND data>=? LIMIT 1",
+                            ((venc - timedelta(days=15)).isoformat(),))
+                classe = g.get("classificacao") or ("atrasada" if atrasada else "em_dia")
+                res.append(item(origem="cartao", canal="cartao", conta_id=c["id"], nome=f"Fatura · {c['nome']}",
+                                saldo=round(-c["saldo"], 2), juros=g.get("juros_mes"),
+                                vencimento=str(dia) if dia else None, atrasada=atrasada,
+                                classe_salva=g.get("classificacao"), _salva=bool(g.get("classificacao")),
+                                no_total=classe != "em_dia"))
         for r in self.cofre.consultar("SELECT * FROM dividas WHERE conta_id IS NULL ORDER BY id"):
-            res.append({"id": r["id"], "origem": "manual", "conta_id": None, "nome": r["nome"],
-                        "saldo": _reais(r["saldo_centavos"]), "juros": r["juros_mes"],
-                        "parcela": _reais(r["parcela_centavos"]), "pagas": r["pagas"], "total": r["total"],
-                        "encargos_30d": None})
+            venc = r["vencimento"] if r["vencimento"] and re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["vencimento"]) else None
+            res.append(item(origem="manual", canal=r["canal"] or "emprestimo", id=r["id"], nome=r["nome"],
+                            saldo=_reais(r["saldo_centavos"]), juros=r["juros_mes"],
+                            parcela=_reais(r["parcela_centavos"]), pagas=r["pagas"], total=r["total"],
+                            vencimento=venc, atrasada=bool(venc and venc < hoje.isoformat()),
+                            classe_salva=r["classificacao"], _salva=bool(r["classificacao"])))
+        for c in self.cofre.consultar("SELECT * FROM cobrancas WHERE sentido='pagar' AND status='aberta' ORDER BY id"):
+            res.append(item(origem="link", canal="pessoa", cobranca_id=c["id"],
+                            nome=(f"{c['pessoa']} · " if c["pessoa"] else "") + c["descricao"],
+                            saldo=_reais(c["valor_centavos"]), atrasada=False))
+        for d in res:
+            d.pop("atrasada", None)
         return res
+
+    CANAIS = ("conta", "cartao", "boleto", "emprestimo", "pessoa", "outro")
+    CLASSES = ("em_dia", "atrasada", "negociando", "acordo")
 
     def salvar_divida(self, d: dict) -> list[dict]:
         def num(chave, minimo=0.0, maximo=1e9, obrigatorio=False):
@@ -129,37 +176,65 @@ class API:
                 raise ValueError(f"valor inválido em {chave}")
             return v
         juros = num("juros", 0, 100)
+        classe = d.get("classificacao") or None
+        if classe is not None and classe not in self.CLASSES:
+            raise ValueError("classificação inválida")
         agora = datetime.now().isoformat(timespec="seconds")
         with self.cofre.trava:
-            if d.get("conta_id") is not None:          # taxa do cheque especial de uma conta
+            if d.get("conta_id") is not None:          # ajustes de conta (cheque especial) ou cartão
                 conta = int(d["conta_id"])
-                if not self.cofre.consultar("SELECT 1 FROM contas WHERE id=? AND tipo='conta'", (conta,)):
+                linha = self.cofre.consultar("SELECT tipo FROM contas WHERE id=?", (conta,))
+                if not linha:
                     raise LookupError("conta não encontrada")
+                atual = (self.cofre.consultar("SELECT * FROM dividas WHERE conta_id=?", (conta,)) or [{}])[0]
+                venc = atual.get("vencimento")
+                if "vencimento" in d:
+                    v = d["vencimento"]
+                    if v in (None, ""):
+                        venc = None
+                    elif isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 31:
+                        venc = str(v)
+                    else:
+                        raise ValueError("dia de vencimento inválido (1 a 31)")
+                valores = (juros if "juros" in d else atual.get("juros_mes"),
+                           classe if "classificacao" in d else atual.get("classificacao"), venc)
                 self.cofre.conexao.execute(
-                    "INSERT INTO dividas (nome, juros_mes, conta_id, atualizado) VALUES ('Cheque especial', ?, ?, ?)"
-                    " ON CONFLICT(conta_id) DO UPDATE SET juros_mes=excluded.juros_mes, atualizado=excluded.atualizado",
-                    (juros, conta, agora))
+                    "INSERT INTO dividas (nome, juros_mes, classificacao, vencimento, conta_id, canal, atualizado)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(conta_id) DO UPDATE SET juros_mes=excluded.juros_mes,"
+                    " classificacao=excluded.classificacao, vencimento=excluded.vencimento, atualizado=excluded.atualizado",
+                    ("Cartão" if linha[0]["tipo"] == "cartao" else "Cheque especial", *valores, conta,
+                     "cartao" if linha[0]["tipo"] == "cartao" else "conta", agora))
             else:
                 nome = str(d.get("nome") or "").strip()
                 if not 1 <= len(nome) <= 80:
                     raise ValueError("dê um nome à dívida (até 80 letras)")
+                canal = d.get("canal") or "emprestimo"
+                if canal not in self.CANAIS:
+                    raise ValueError("canal inválido")
+                venc = d.get("vencimento") or None
+                if venc is not None:
+                    if not isinstance(venc, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", venc):
+                        raise ValueError("vencimento deve ser AAAA-MM-DD")
+                    date.fromisoformat(venc)
                 saldo = num("saldo", 0, 1e9, obrigatorio=True)
                 parcela = num("parcela", 0.01, 1e8)
                 pagas, total = num("pagas", 0, 1200), num("total", 1, 1200)
                 if pagas is not None and total is not None and pagas > total:
                     raise ValueError("parcelas pagas maior que o total")
                 valores = (nome, round(saldo * 100), juros, None if parcela is None else round(parcela * 100),
-                           None if pagas is None else int(pagas), None if total is None else int(total), agora)
+                           None if pagas is None else int(pagas), None if total is None else int(total), agora,
+                           canal, classe, venc)
                 if d.get("id"):
                     cur = self.cofre.conexao.execute(
                         "UPDATE dividas SET nome=?, saldo_centavos=?, juros_mes=?, parcela_centavos=?, pagas=?,"
-                        " total=?, atualizado=? WHERE id=? AND conta_id IS NULL", (*valores, int(d["id"])))
+                        " total=?, atualizado=?, canal=?, classificacao=?, vencimento=? WHERE id=? AND conta_id IS NULL",
+                        (*valores, int(d["id"])))
                     if not cur.rowcount:
                         raise LookupError("dívida não encontrada")
                 else:
                     self.cofre.conexao.execute(
                         "INSERT INTO dividas (nome, saldo_centavos, juros_mes, parcela_centavos, pagas, total,"
-                        " atualizado) VALUES (?, ?, ?, ?, ?, ?, ?)", valores)
+                        " atualizado, canal, classificacao, vencimento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", valores)
             self.cofre.salvar()
         return self.dividas()
 

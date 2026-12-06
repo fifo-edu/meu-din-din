@@ -50,25 +50,46 @@ export class API {
     }));
   }
 
-  // ---- Dívidas: lançadas à mão + cheque especial (conta corrente com saldo negativo) ----
+  // ---- Dívidas, separadas por canal (mesmas regras do servidor.py) ----
   dividas() {
-    const cfg = new Map(this.cofre.consultar<Linha>('SELECT conta_id, juros_mes FROM dividas WHERE conta_id IS NOT NULL')
-      .map(r => [r.conta_id, r.juros_mes]));
+    const h = this.hoje();
+    const hoje = `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}`;
+    const cfg = new Map(this.cofre.consultar<Linha>('SELECT * FROM dividas WHERE conta_id IS NOT NULL').map(r => [r.conta_id, r]));
     const res: Record<string, unknown>[] = [];
+    const item = (k: Record<string, unknown>, atrasada: boolean, salva: SqlValue | undefined) => ({
+      id: null, conta_id: null, juros: null, parcela: null, pagas: null, total: null, encargos_30d: null, vencimento: null,
+      cobranca_id: null, no_total: true, ...k, classificacao: salva || (atrasada ? 'atrasada' : 'em_dia'), classificacao_auto: !salva });
+    const somaDias = (iso: string, n: number) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
     for (const c of this.contas()) {
-      if (c.tipo !== 'conta' || (c.saldo ?? 0) >= 0) continue;
-      const base = c.saldo_data ? new Date(String(c.saldo_data) + 'T00:00:00Z') : new Date(Date.UTC(this.hoje().getFullYear(), this.hoje().getMonth(), this.hoje().getDate()));
-      base.setUTCDate(base.getUTCDate() - 30);
-      const desde = base.toISOString().slice(0, 10);
-      const encargos = this.cofre.consultar<Linha>('SELECT valor_centavos, descricao FROM lancamentos WHERE conta_id=? AND data>=? AND valor_centavos<0', [c.id, desde])
-        .filter(l => ENCARGOS.test(String(l.descricao ?? ''))).reduce((s, l) => s - Number(l.valor_centavos), 0);
-      res.push({ id: null, origem: 'cheque_especial', conta_id: c.id, nome: `Cheque especial · ${c.nome}`,
-        saldo: Math.round(-(c.saldo as number) * 100) / 100, juros: cfg.has(c.id) ? cfg.get(c.id) : null,
-        parcela: null, pagas: null, total: null, encargos_30d: reais(encargos) });
+      if ((c.saldo ?? 0) >= 0) continue;
+      const g = (cfg.get(c.id) ?? {}) as Linha;
+      if (c.tipo === 'conta') {
+        const desde = somaDias(c.saldo_data ? String(c.saldo_data) : hoje, -30);
+        const encargos = this.cofre.consultar<Linha>('SELECT valor_centavos, descricao FROM lancamentos WHERE conta_id=? AND data>=? AND valor_centavos<0', [c.id, desde])
+          .filter(l => ENCARGOS.test(String(l.descricao ?? ''))).reduce((s, l) => s - Number(l.valor_centavos), 0);
+        res.push(item({ origem: 'cheque_especial', canal: 'conta', conta_id: c.id, nome: `Cheque especial · ${c.nome}`,
+          saldo: Math.round(-(c.saldo as number) * 100) / 100, juros: g.juros_mes ?? null, encargos_30d: reais(encargos) }, false, g.classificacao));
+      } else {
+        const dia = /^\d+$/.test(String(g.vencimento ?? '')) ? Number(g.vencimento) : null;
+        let atrasada = false;
+        if (dia) {
+          const ultimo = new Date(h.getFullYear(), h.getMonth() + 1, 0).getDate();
+          const venc = `${hoje.slice(0, 8)}${String(Math.min(dia, ultimo)).padStart(2, '0')}`;
+          if (hoje > venc) atrasada = !this.cofre.consultar("SELECT 1 FROM lancamentos WHERE categoria='Pagamento de fatura' AND data>=? LIMIT 1", [somaDias(venc, -15)]).length;
+        }
+        const classe = g.classificacao || (atrasada ? 'atrasada' : 'em_dia');
+        res.push(item({ origem: 'cartao', canal: 'cartao', conta_id: c.id, nome: `Fatura · ${c.nome}`, saldo: Math.round(-(c.saldo as number) * 100) / 100,
+          juros: g.juros_mes ?? null, vencimento: dia ? String(dia) : null, no_total: classe !== 'em_dia' }, atrasada, g.classificacao));
+      }
     }
     for (const r of this.cofre.consultar<Linha>('SELECT * FROM dividas WHERE conta_id IS NULL ORDER BY id')) {
-      res.push({ id: r.id, origem: 'manual', conta_id: null, nome: r.nome, saldo: reais(r.saldo_centavos), juros: r.juros_mes,
-        parcela: reais(r.parcela_centavos), pagas: r.pagas, total: r.total, encargos_30d: null });
+      const venc = /^\d{4}-\d{2}-\d{2}$/.test(String(r.vencimento ?? '')) ? String(r.vencimento) : null;
+      res.push(item({ origem: 'manual', canal: r.canal || 'emprestimo', id: r.id, nome: r.nome, saldo: reais(r.saldo_centavos), juros: r.juros_mes,
+        parcela: reais(r.parcela_centavos), pagas: r.pagas, total: r.total, vencimento: venc }, !!venc && venc < hoje, r.classificacao));
+    }
+    for (const c of this.cofre.consultar<Linha>("SELECT * FROM cobrancas WHERE sentido='pagar' AND status='aberta' ORDER BY id")) {
+      res.push(item({ origem: 'link', canal: 'pessoa', cobranca_id: c.id, nome: (c.pessoa ? `${c.pessoa} · ` : '') + c.descricao,
+        saldo: reais(c.valor_centavos) }, false, null));
     }
     return res;
   }
@@ -82,23 +103,41 @@ export class API {
       return v;
     };
     const juros = num('juros', 0, 100);
+    const classe = d.classificacao || null;
+    if (classe !== null && !['em_dia', 'atrasada', 'negociando', 'acordo'].includes(classe)) throw new ErroPedido('classificação inválida');
     if (d.conta_id !== null && d.conta_id !== undefined) {
       const conta = Number(d.conta_id);
-      if (!this.cofre.consultar("SELECT 1 FROM contas WHERE id=? AND tipo='conta'", [conta]).length) throw new NaoEncontrado('conta não encontrada');
-      this.cofre.executar("INSERT INTO dividas (nome, juros_mes, conta_id, atualizado) VALUES ('Cheque especial', ?, ?, ?) ON CONFLICT(conta_id) DO UPDATE SET juros_mes=excluded.juros_mes, atualizado=excluded.atualizado",
-        [juros, conta, agora()]);
+      const linha = this.cofre.consultar<Linha>('SELECT tipo FROM contas WHERE id=?', [conta]);
+      if (!linha.length) throw new NaoEncontrado('conta não encontrada');
+      const atual = (this.cofre.consultar<Linha>('SELECT * FROM dividas WHERE conta_id=?', [conta])[0] ?? {}) as Linha;
+      let venc = (atual.vencimento ?? null) as SqlValue;
+      if ('vencimento' in d) {
+        const v = d.vencimento;
+        if (v === null || v === '') venc = null;
+        else if (Number.isInteger(v) && v >= 1 && v <= 31) venc = String(v);
+        else throw new ErroPedido('dia de vencimento inválido (1 a 31)');
+      }
+      const cartao = linha[0].tipo === 'cartao';
+      this.cofre.executar('INSERT INTO dividas (nome, juros_mes, classificacao, vencimento, conta_id, canal, atualizado) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        + ' ON CONFLICT(conta_id) DO UPDATE SET juros_mes=excluded.juros_mes, classificacao=excluded.classificacao, vencimento=excluded.vencimento, atualizado=excluded.atualizado',
+        [cartao ? 'Cartão' : 'Cheque especial', 'juros' in d ? juros : (atual.juros_mes ?? null), 'classificacao' in d ? classe : (atual.classificacao ?? null),
+          venc, conta, cartao ? 'cartao' : 'conta', agora()]);
     } else {
       const nome = String(d.nome ?? '').trim();
       if (nome.length < 1 || nome.length > 80) throw new ErroPedido('dê um nome à dívida (até 80 letras)');
+      const canal = d.canal || 'emprestimo';
+      if (!['conta', 'cartao', 'boleto', 'emprestimo', 'pessoa', 'outro'].includes(canal)) throw new ErroPedido('canal inválido');
+      const venc = d.vencimento || null;
+      if (venc !== null && (typeof venc !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(venc) || Number.isNaN(Date.parse(venc)))) throw new ErroPedido('vencimento deve ser AAAA-MM-DD');
       const saldo = num('saldo', 0, 1e9, true)!, parcela = num('parcela', 0.01, 1e8), pagas = num('pagas', 0, 1200), total = num('total', 1, 1200);
       if (pagas !== null && total !== null && pagas > total) throw new ErroPedido('parcelas pagas maior que o total');
       const valores = [nome, Math.round(saldo * 100), juros, parcela === null ? null : Math.round(parcela * 100),
-        pagas === null ? null : Math.trunc(pagas), total === null ? null : Math.trunc(total), agora()];
+        pagas === null ? null : Math.trunc(pagas), total === null ? null : Math.trunc(total), agora(), canal, classe, venc];
       if (d.id) {
-        const r = this.cofre.executar('UPDATE dividas SET nome=?, saldo_centavos=?, juros_mes=?, parcela_centavos=?, pagas=?, total=?, atualizado=? WHERE id=? AND conta_id IS NULL', [...valores, Number(d.id)]);
+        const r = this.cofre.executar('UPDATE dividas SET nome=?, saldo_centavos=?, juros_mes=?, parcela_centavos=?, pagas=?, total=?, atualizado=?, canal=?, classificacao=?, vencimento=? WHERE id=? AND conta_id IS NULL', [...valores, Number(d.id)]);
         if (!r.mudancas) throw new NaoEncontrado('dívida não encontrada');
       } else {
-        this.cofre.executar('INSERT INTO dividas (nome, saldo_centavos, juros_mes, parcela_centavos, pagas, total, atualizado) VALUES (?, ?, ?, ?, ?, ?, ?)', valores);
+        this.cofre.executar('INSERT INTO dividas (nome, saldo_centavos, juros_mes, parcela_centavos, pagas, total, atualizado, canal, classificacao, vencimento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', valores);
       }
     }
     await this.cofre.salvar();

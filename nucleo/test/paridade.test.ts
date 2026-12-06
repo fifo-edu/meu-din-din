@@ -35,6 +35,6 @@ test('dívidas (manual e cheque especial) iguais às do Python', async () => {
   const r = await api.salvarDivida({ nome: 'Cartão parcelado', saldo: 1200 });
   assert.deepEqual(r, JSON.parse(readFileSync(new URL('dividas_esperado.json', A), 'utf8')));
   await assert.rejects(api.salvarDivida({ nome: 'X', saldo: 1, pagas: 5, total: 3 }));
-  const depois = await api.apagarDivida((r[1] as { id: number }).id);
-  assert.equal(depois.length, 2);
+  const depois = await api.apagarDivida((r.find(d => d.origem === 'manual') as { id: number }).id);
+  assert.equal(depois.length, 3);
 });

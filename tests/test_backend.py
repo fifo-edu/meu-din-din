@@ -454,3 +454,47 @@ def test_dividas_manual_e_cheque_especial(tmp_path):
     api.salvar_divida({"nome": "Cartão parcelado", "saldo": 1200})
     c2 = Cofre(tmp_path / "cofre.mdd", SENHA)
     assert any(d["nome"] == "Cartão parcelado" for d in API(c2, tmp_path).dividas())
+
+
+def test_dividas_por_canal_cartao_boleto_e_link(tmp_path):
+    from datetime import date
+    from pathlib import Path
+    am = Path(__file__).resolve().parent.parent / "amostras"
+    c = Cofre(tmp_path / "cofre.mdd", SENHA)
+    for f in ("itau.ofx", "Nubank_2026-12.ofx"):
+        importar_bytes(c, (am / f).read_bytes(), f)
+    api = API(c, tmp_path)
+    api._hoje = lambda: date(2026, 12, 20)
+    cartao = c.consultar("SELECT id FROM contas WHERE tipo='cartao'")[0]["id"]
+    c.conexao.execute("UPDATE contas SET saldo_centavos=-150000 WHERE id=?", (cartao,))
+    c.conexao.execute("UPDATE lancamentos SET categoria='Outros' WHERE categoria='Pagamento de fatura'")
+    [f] = [d for d in api.dividas() if d["origem"] == "cartao"]
+    assert f["canal"] == "cartao" and f["classificacao"] == "em_dia" and not f["no_total"]   # sem vencimento: só aparece
+    [f] = [d for d in api.salvar_divida({"conta_id": cartao, "vencimento": 10}) if d["origem"] == "cartao"]
+    assert f["vencimento"] == "10" and f["classificacao"] == "atrasada" and f["no_total"]   # passou do dia 10 sem pagar
+    [f] = [d for d in api.salvar_divida({"conta_id": cartao, "classificacao": "negociando"}) if d["origem"] == "cartao"]
+    assert f["classificacao"] == "negociando" and f["vencimento"] == "10" and not f["classificacao_auto"]
+
+    lista = api.salvar_divida({"nome": "Boleto da luz", "saldo": 230, "canal": "boleto", "vencimento": "2026-12-15"})
+    [b] = [d for d in lista if d["canal"] == "boleto"]
+    assert b["classificacao"] == "atrasada" and b["no_total"] and b["classificacao_auto"]
+    with pytest.raises(ValueError):
+        api.salvar_divida({"nome": "X", "saldo": 1, "canal": "foguete"})
+    with pytest.raises(ValueError):
+        api.salvar_divida({"conta_id": cartao, "classificacao": "talvez"})
+
+    api.registrar_pagamento({"descricao": "Pizza", "pessoa": "Pedro", "valor": 50, "link": "?mdd=" + "a" * 32})
+    [p] = [d for d in api.dividas() if d["canal"] == "pessoa"]
+    assert p["nome"] == "Pedro · Pizza" and p["saldo"] == 50 and p["origem"] == "link"
+
+
+def test_cofre_antigo_ganha_colunas(tmp_path):
+    c = Cofre(tmp_path / "a.mdd", SENHA)
+    c.conexao.executescript("DROP TABLE dividas; CREATE TABLE dividas (id INTEGER PRIMARY KEY, nome TEXT NOT NULL,"
+                            " saldo_centavos INTEGER NOT NULL DEFAULT 0, juros_mes REAL, parcela_centavos INTEGER,"
+                            " pagas INTEGER, total INTEGER, conta_id INTEGER UNIQUE, atualizado TEXT NOT NULL);"
+                            "INSERT INTO dividas (nome, saldo_centavos, atualizado) VALUES ('Velha', 100, 'x');")
+    c.fechar()
+    api = API(Cofre(tmp_path / "a.mdd", SENHA), tmp_path)
+    [d] = api.dividas()
+    assert d["canal"] == "emprestimo" and d["classificacao"] == "em_dia"

@@ -86,8 +86,11 @@ CREATE TABLE IF NOT EXISTS dividas (
     parcela_centavos INTEGER,
     pagas INTEGER,
     total INTEGER,
-    conta_id INTEGER UNIQUE REFERENCES contas(id),   -- preenchido: taxa do cheque especial dessa conta
-    atualizado TEXT NOT NULL
+    conta_id INTEGER UNIQUE REFERENCES contas(id),   -- preenchido: ajustes da conta (cheque especial) ou do cartão
+    atualizado TEXT NOT NULL,
+    canal TEXT,              -- conta, cartao, boleto, emprestimo, pessoa, outro
+    classificacao TEXT,      -- em_dia, atrasada, negociando, acordo (vazio: automática)
+    vencimento TEXT          -- boleto/dívida: AAAA-MM-DD; cartão: dia do mês
 );
 CREATE TABLE IF NOT EXISTS gateway (
     nome TEXT PRIMARY KEY,               -- 'mercadopago'
@@ -149,9 +152,11 @@ class Cofre:
             self._sal = secrets.token_bytes(16)
             self._chave = _derivar(senha, self._sal)
         self.conexao.executescript(ESQUEMA)
-        # cofres da 0.1.3 já têm a tabela cobrancas sem a coluna pessoa
-        if "pessoa" not in {r[1] for r in self.conexao.execute("PRAGMA table_info(cobrancas)")}:
-            self.conexao.execute("ALTER TABLE cobrancas ADD COLUMN pessoa TEXT")
+        # cofres de versões anteriores: acrescenta colunas novas
+        for tabela, coluna in (("cobrancas", "pessoa"), ("dividas", "canal"), ("dividas", "classificacao"),
+                               ("dividas", "vencimento")):
+            if coluna not in {r[1] for r in self.conexao.execute(f"PRAGMA table_info({tabela})")}:
+                self.conexao.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} TEXT")
         self.conexao.execute("PRAGMA foreign_keys = ON")
 
     def segredo(self, nome: str) -> bytes:

@@ -38,7 +38,12 @@ CREATE TABLE IF NOT EXISTS ofertas_ocultas (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS dividas (
   id INTEGER PRIMARY KEY, nome TEXT NOT NULL, saldo_centavos INTEGER NOT NULL DEFAULT 0, juros_mes REAL,
   parcela_centavos INTEGER, pagas INTEGER, total INTEGER, conta_id INTEGER UNIQUE REFERENCES contas(id),
-  atualizado TEXT NOT NULL);
+  atualizado TEXT NOT NULL, canal TEXT, classificacao TEXT, vencimento TEXT);
+CREATE TABLE IF NOT EXISTS cobrancas (
+  id INTEGER PRIMARY KEY, sentido TEXT NOT NULL CHECK (sentido IN ('receber', 'pagar')), descricao TEXT NOT NULL,
+  pessoa TEXT, valor_centavos INTEGER NOT NULL, codigo TEXT UNIQUE NOT NULL, chave TEXT, link TEXT,
+  status TEXT NOT NULL DEFAULT 'aberta' CHECK (status IN ('aberta', 'paga', 'cancelada')),
+  criada TEXT NOT NULL, paga_em TEXT, forma TEXT);
 CREATE TABLE IF NOT EXISTS segredos (nome TEXT PRIMARY KEY, valor BLOB NOT NULL);
 `;
 
@@ -100,6 +105,10 @@ export class Cofre {
       c.db = new SQL.Database();
     }
     c.db.exec(ESQUEMA);
+    // cofres de versões anteriores: acrescenta colunas novas
+    for (const [tabela, coluna] of [['cobrancas', 'pessoa'], ['dividas', 'canal'], ['dividas', 'classificacao'], ['dividas', 'vencimento']]) {
+      if (!c.consultar<{ name: string }>(`PRAGMA table_info(${tabela})`).some(r => r.name === coluna)) c.db.exec(`ALTER TABLE ${tabela} ADD COLUMN ${coluna} TEXT`);
+    }
     c.db.exec('PRAGMA foreign_keys = ON');
     return c;
   }

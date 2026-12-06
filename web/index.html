@@ -146,6 +146,30 @@ button.kpi[aria-expanded=true]{box-shadow:inset 0 0 0 1.5px #3b82f6;border-color
 .kdet .rod a{color:var(--gd)}
 .dform{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0;padding:16px;border:1px solid var(--line);border-radius:14px}
 .dform label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.dform select{font:15px Manrope,system-ui,sans-serif;min-height:36px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.dgrupo{margin-top:18px}
+.dgrupo h3{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 6px;font-size:17px}
+.dgrupo h3 .num{font:400 22px 'Instrument Serif',serif}
+.dtab{width:100%;border-collapse:collapse;font-size:14px}
+.dtab th{text-align:left;font-weight:500;color:var(--mute);font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line)}
+.dtab td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.dtab .num{text-align:right;white-space:nowrap}
+.dtab .meta{display:block;color:var(--mute);font-size:13px}
+.dtab .acoes{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px;margin-top:6px}
+.dtab .acoes input{width:70px;font:14px Manrope,sans-serif;min-height:28px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
+.dtab tr.fora td{opacity:.6}
+@media (max-width:640px){
+  .dtab thead{display:none}
+  .dtab tr{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;padding:12px 0;border-bottom:1px solid var(--line)}
+  .dtab td{border:0;padding:0}
+  .dtab td:first-child{grid-column:1/-1}
+  .dtab td[data-l]::before{content:attr(data-l);display:block;color:var(--mute);font-size:12px}
+  .dtab .num{text-align:left}
+}
+.classe{font:13px Manrope,sans-serif;min-height:30px;border:1px solid var(--line);border-radius:99px;padding:0 8px;background:var(--bg);color:var(--ink)}
+span.classe{display:inline-block;line-height:28px}
+.classe.c-atrasada{border-color:var(--red);color:var(--red)}
+.classe.c-negociando,.classe.c-acordo{border-color:var(--gd);color:var(--gd)}
 .dform input{font:15px Manrope,system-ui,sans-serif;min-height:36px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 .lnk{background:none;border:0;padding:0;color:var(--gd);text-decoration:underline;cursor:pointer;font:inherit;min-height:0}
 .dform .acts{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -308,12 +332,15 @@ section[hidden]{display:none}
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="d-nova">Lançar dívida</button><span class="sub" id="d-msg" style="margin:0;align-self:center"></span></div>
   <form class="dform" id="d-form" hidden>
     <input type="hidden" id="d-id">
+    <label>Canal<select id="d-canal"><option value="emprestimo">Empréstimo ou financiamento</option><option value="boleto">Boleto</option><option value="cartao">Cartão de crédito</option><option value="conta">Conta corrente</option><option value="pessoa">Pessoa</option><option value="outro">Outro</option></select></label>
     <label>Nome<input id="d-nome" maxlength="80" required placeholder="Ex.: Empréstimo pessoal"></label>
     <label>Quanto falta pagar (R$)<input id="d-saldo" inputmode="decimal" required></label>
     <label>Juros ao mês (%)<input id="d-juros" inputmode="decimal" placeholder="Ex.: 3,9"></label>
     <label>Valor da parcela (R$)<input id="d-parcela" inputmode="decimal"></label>
     <label>Parcelas pagas<input id="d-pagas" inputmode="numeric"></label>
     <label>Total de parcelas<input id="d-total" inputmode="numeric"></label>
+    <label>Vencimento<input id="d-venc" type="date"></label>
+    <label>Classificação<select id="d-classe"><option value="">Automática</option><option value="em_dia">Em dia</option><option value="atrasada">Atrasada</option><option value="negociando">Em negociação</option><option value="acordo">Acordo feito</option></select></label>
     <div class="acts"><button class="pri" type="submit" id="d-salvar">Salvar</button><button type="button" id="d-cancelar">Cancelar</button><span class="sub" id="d-err" style="margin:0;color:var(--red)"></span></div>
   </form>
   <div id="debts" style="margin-top:22px"></div>
@@ -414,9 +441,11 @@ let cats = [
 ];
 let entradas = {set:7800, out:7800, nov:9300};
 let dividas = [
-  {nome:'Cheque especial', saldo:840, juros:8.2, parcela:null, pagas:null, total:null},
-  {nome:'Empréstimo pessoal', saldo:6200, juros:3.9, parcela:690, pagas:4, total:12},
-  {nome:'Financiamento do carro', saldo:28400, juros:1.49, parcela:1150, pagas:22, total:48}
+  {origem:'cheque_especial', canal:'conta', nome:'Cheque especial', saldo:840, juros:8.2, classificacao:'em_dia', classificacao_auto:true, no_total:true},
+  {origem:'cartao', canal:'cartao', nome:'Fatura · Nubank', saldo:1480, juros:null, vencimento:'10', classificacao:'atrasada', classificacao_auto:true, no_total:true},
+  {origem:'manual', canal:'boleto', nome:'Boleto da luz', saldo:230, juros:null, vencimento:'2026-11-28', classificacao:'atrasada', classificacao_auto:true, no_total:true},
+  {origem:'manual', canal:'emprestimo', nome:'Empréstimo pessoal', saldo:6200, juros:3.9, parcela:690, pagas:4, total:12, classificacao:'em_dia', classificacao_auto:true, no_total:true},
+  {origem:'manual', canal:'emprestimo', nome:'Financiamento do carro', saldo:28400, juros:1.49, parcela:1150, pagas:22, total:48, classificacao:'negociando', classificacao_auto:false, no_total:true}
 ];
 let tx = [
   ['28/11','IFOOD *RESTAURANTE SABOR','Delivery','Nubank · cartão',-62.90,false],
@@ -476,8 +505,7 @@ if (LOCAL) {
     entradas = {set:d.entradas[m0]||0, out:d.entradas[m1]||0, nov:d.entradas[m2]||0};
     dividas = [];
     try {
-      dividas = api('GET', '/api/dividas').map(d => ({id:d.id, origem:d.origem, conta_id:d.conta_id, nome:d.nome, saldo:d.saldo||0,
-        juros:d.juros, parcela:d.parcela, pagas:d.pagas, total:d.total, encargos:d.encargos_30d}));
+      dividas = api('GET', '/api/dividas').map(d => ({...d, saldo:d.saldo||0, encargos:d.encargos_30d}));
     } catch (_) { dividas = []; }
     tx = d.lancamentos.map(l => [l.data.slice(8,10)+'/'+l.data.slice(5,7), l.descricao, l.categoria, l.conta, l.valor, l.automatica, l.id, l.data]);
     FIXAS_API = d.fixas.map(f => [f.nome, f.categoria, f.dia, f.valor, f.conta]);
@@ -492,7 +520,8 @@ const pct = totOut ? Math.round((totNov/totOut-1)*100) : 0;
 const sobraNov = entradas.nov - totNov;
 const saldo = contas.reduce((s,x)=>s+(x.tipo==='conta'?x.valor:-x.valor),0);
 const faturas = contas.filter(x=>x.tipo==='cartao').reduce((s,x)=>s+x.valor,0);
-const divTot = dividas.reduce((s,x)=>s+x.saldo,0);
+const divConta = dividas.filter(x => x.no_total !== false);   // fatura em dia aparece, mas não soma
+const divTot = divConta.reduce((s,x)=>s+x.saldo,0);
 $('headline').textContent = ERRO_API ? `Não foi possível ler os dados: ${ERRO_API}` : !tx.length ? (APP ? 'Toque em “Importar OFX” para trazer seus extratos.' : 'Coloque seus arquivos OFX na pasta de importação para começar.') :
   `Em ${nomeMes(REF).toLowerCase()} você gastou ${brl(totNov).replace(/,\d\d$/,'')}, ${Math.abs(pct)}% ${pct>=0?'a mais':'a menos'} que em ${nomeMes(MESES[1].iso).toLowerCase()}, ` + (sobraNov > 0 ? `e sobraram ${brl(sobraNov)}` : 'e não sobrou nada');
 $('serial').textContent = `${nomeMes(REF)} de ${ANO} · ${contas.length} conta${contas.length===1?'':'s'} e cartões · ${tx.filter(t=>t[7] ? t[7].startsWith(REF) : true).length} lançamentos`;
@@ -500,7 +529,7 @@ const faltou = sobraNov < 0;
 const KPIS = [
   ['saldo', 'Saldo consolidado', brl(saldo), 'contas menos faturas abertas', saldo < 0],
   ['faturas', 'Faturas abertas', brl(faturas), LOCAL ? (n => `${n} cart${n===1?'ão':'ões'}`)(contas.filter(c=>c.tipo==='cartao').length) : 'Nubank vence 12/12', false],
-  ['dividas', 'Dívidas', dividas.length ? brl(divTot) : '–', dividas.length ? `${dividas.length} dívida${dividas.length===1?'':'s'}` : 'nenhuma lançada', false],
+  ['dividas', 'Dívidas', divConta.length ? brl(divTot) : '–', divConta.length ? `${divConta.length} dívida${divConta.length===1?'':'s'}` : 'nenhuma lançada', false],
   ['sobra', faltou ? 'Faltou no mês' : 'Sobrou no mês', brl(Math.abs(sobraNov)), `meta sugerida: ${brl(Math.round(entradas.nov*0.1))}`, faltou]
 ];
 $('kpis').innerHTML = KPIS.map(([id,l,v,sub,neg])=>`<button type="button" class="kpi" data-k="${id}" aria-expanded="false" aria-controls="kdet"><span>${l}</span><b class="${neg?'neg':''}">${v}</b><small>${sub} · ver detalhes</small></button>`).join('');
@@ -509,7 +538,7 @@ const detalhe = k => {
   const cartoes = contas.filter(c=>c.tipo==='cartao'), correntes = contas.filter(c=>c.tipo==='conta');
   if (k === 'saldo') return `<h3>Saldo consolidado</h3>` + (contas.length ? linhas([...correntes.map(c=>[c.nome, brl(c.valor)]), ...cartoes.map(c=>[c.nome + ' (fatura)', brl(-c.valor)])], ['Total', brl(saldo)]) : '<p class="sub">Importe um extrato para ver as contas.</p>');
   if (k === 'faturas') return `<h3>Faturas abertas</h3>` + (cartoes.length ? linhas(cartoes.map(c=>[c.nome, brl(c.valor)]), ['Total', brl(faturas)]) : '<p class="sub">Nenhum cartão importado.</p>') + `<div class="rod"><a href="#lancamentos">Ver lançamentos dos cartões</a></div>`;
-  if (k === 'dividas') return `<h3>Dívidas</h3>` + (dividas.length ? linhas(dividas.map(d=>[d.nome + (d.juros != null ? ` · ${String(d.juros).replace('.',',')}% ao mês` : ''), brl(d.saldo)]), ['Total', brl(divTot)]) : '<p class="sub">Nenhuma dívida. O cheque especial aparece aqui sozinho quando uma conta fica negativa.</p>') + `<div class="rod"><a href="#dividas">Lançar ou editar dívidas</a></div>`;
+  if (k === 'dividas') return `<h3>Dívidas</h3>` + (divConta.length ? linhas(divConta.map(d=>[d.nome + (d.juros != null ? ` · ${String(d.juros).replace('.',',')}% ao mês` : ''), brl(d.saldo)]), ['Total', brl(divTot)]) : '<p class="sub">Nenhuma dívida. O cheque especial aparece aqui sozinho quando uma conta fica negativa.</p>') + `<div class="rod"><a href="#dividas">Lançar ou editar dívidas</a></div>`;
   const top = [...cats].sort((a,b)=>b.nov-a.nov).slice(0,3);
   return `<h3>${faltou ? 'Faltou' : 'Sobrou'} em ${nomeMes(REF).toLowerCase()}</h3>` + linhas([['Entradas', brl(entradas.nov)], ['Gastos', brl(-totNov)]], [faltou ? 'Faltou' : 'Sobrou', brl(sobraNov)]) +
     (top.length ? `<p class="sub" style="margin:10px 0 0">Maiores gastos: ${top.map(t=>`${esc(t.c)} ${brl(t.nov)}`).join(' · ')}</p>` : '') + `<div class="rod"><a href="#relatorio">Ver relatório</a></div>`;
@@ -596,22 +625,38 @@ $('tx').addEventListener('click', e => { const b = e.target.closest('[data-ok]')
   confirmados.add(i); renderTx(); });
 renderTx();
 
-/* ---- Dívidas: ordem pela maior taxa (avalanche); cheque especial vem dos extratos ---- */
+/* ---- Dívidas: separadas por canal, com classificação; dentro de cada canal, maior juros primeiro ---- */
 const redesenhar = () => { if (APP && APP.redesenhar) APP.redesenhar(); else location.reload(); };
 const pctTxt = j => j == null ? '' : String(j).replace('.', ',');
-const ord = [...dividas].sort((a,b)=>(b.juros ?? 99) - (a.juros ?? 99));
-$('debtsum').textContent = !dividas.length ? '' : `${brl(divTot)} no total. Pague primeiro a de juros mais altos; a ordem abaixo já está assim.`;
-$('debts').innerHTML = !ord.length ? '<p class="sub">Nenhuma dívida lançada. Use “Lançar dívida” para empréstimos e financiamentos. O cheque especial aparece aqui sozinho quando uma conta corrente fica negativa no extrato.</p>' : ord.map((d,i)=>{
-  const prog = d.total ? (d.pagas||0)/d.total*100 : 0;
-  const taxa = d.juros != null ? `${pctTxt(d.juros)}% ao mês` : 'taxa não informada';
-  const meta = d.origem === 'cheque_especial'
-    ? `${taxa} · sem parcelas, cresce todo dia` + (d.encargos ? ` · ${brl(d.encargos)} de juros e IOF nos últimos 30 dias` : '')
-    : (d.total ? `${d.pagas||0} de ${d.total} parcelas` + (d.parcela ? ` de ${brl(d.parcela)}` : '') + ` · ${taxa}` : taxa);
-  const acoes = !LOCAL ? '' : d.origem === 'cheque_especial'
-    ? `<div class="acoes"><label>Taxa do seu cheque especial (% ao mês) <input data-taxa="${d.conta_id}" inputmode="decimal" value="${pctTxt(d.juros)}"></label><button type="button" data-salvar-taxa="${d.conta_id}">Salvar taxa</button></div>`
-    : `<div class="acoes"><button type="button" data-editar="${d.id}">Editar</button><button type="button" data-apagar="${d.id}">Apagar</button></div>`;
-  return `<div class="debt"><h3><span class="rank">${i+1}</span>${esc(d.nome)}${d.origem === 'cheque_especial' ? '<span class="tag">do extrato</span>' : ''}</h3><span class="num" style="font:400 24px 'Instrument Serif',serif">${brl(d.saldo)}</span><span class="meta">${meta}</span><span></span><span class="t"><i style="width:${prog}%"></i></span>${acoes}</div>`;
-}).join('');
+const CANAIS = [['conta','Conta corrente (saldo negativo)'],['cartao','Cartão de crédito'],['boleto','Boletos'],['emprestimo','Empréstimos e financiamentos'],['pessoa','Pessoas'],['outro','Outros']];
+const CLASSES = [['em_dia','Em dia'],['atrasada','Atrasada'],['negociando','Em negociação'],['acordo','Acordo feito']];
+const nomeClasse = k => (CLASSES.find(c => c[0] === k) || ['', k])[1];
+$('debtsum').textContent = !dividas.length ? '' : `${brl(divTot)} em dívidas. Saldo negativo conta até ser coberto; fatura de cartão só conta quando atrasada. Dentro de cada grupo, a de juros mais altos vem primeiro.`;
+const chaveDiv = d => d.origem === 'manual' ? 'm' + d.id : d.conta_id != null ? 'c' + d.conta_id : '';
+const vencTxt = d => !d.vencimento ? '' : d.origem === 'cartao' ? `todo dia ${d.vencimento}` : d.vencimento.slice(8,10) + '/' + d.vencimento.slice(5,7) + '/' + d.vencimento.slice(0,4);
+const seletor = d => {
+  const k = chaveDiv(d);
+  if (!LOCAL || !k) return `<span class="classe c-${d.classificacao}">${nomeClasse(d.classificacao)}</span>`;
+  return `<select data-classe="${k}" class="classe c-${d.classificacao}"><option value="">Automática${d.classificacao_auto ? ': ' + nomeClasse(d.classificacao) : ''}</option>${CLASSES.map(([v,t]) => `<option value="${v}"${!d.classificacao_auto && d.classificacao === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+};
+const linhaDiv = d => {
+  const meta = d.origem === 'cheque_especial' ? 'sem parcelas, cresce todo dia' + (d.encargos ? ` · ${brl(d.encargos)} de juros e IOF em 30 dias` : '')
+    : d.origem === 'cartao' ? (d.no_total ? 'conta no total' : 'em dia: não soma no total')
+    : d.origem === 'link' ? 'link de pagamento guardado' : (d.total ? `${d.pagas||0} de ${d.total} parcelas` + (d.parcela ? ` de ${brl(d.parcela)}` : '') : '');
+  let acoes = '';
+  if (LOCAL && d.origem === 'cheque_especial') acoes = `<label>Juros % ao mês <input data-taxa="${d.conta_id}" inputmode="decimal" value="${pctTxt(d.juros)}"></label><button type="button" data-salvar-taxa="${d.conta_id}">Salvar</button>`;
+  else if (LOCAL && d.origem === 'cartao') acoes = `<label>Vence todo dia <input data-dia="${d.conta_id}" inputmode="numeric" value="${d.vencimento || ''}"></label><button type="button" data-salvar-dia="${d.conta_id}">Salvar</button>`;
+  else if (LOCAL && d.origem === 'manual') acoes = `<button type="button" data-editar="${d.id}">Editar</button><button type="button" data-apagar="${d.id}">Apagar</button>`;
+  else if (LOCAL && d.origem === 'link') acoes = `<a href="#dividas" class="sub" style="margin:0">ver em Links de pagamento</a>`;
+  return `<tr${d.no_total === false ? ' class="fora"' : ''}><td><b>${esc(d.nome)}</b>${meta ? `<span class="meta">${meta}</span>` : ''}${acoes ? `<div class="acoes">${acoes}</div>` : ''}</td><td class="num" data-l="Saldo">${brl(d.saldo)}</td><td data-l="Juros/mês">${d.juros != null ? pctTxt(d.juros) + '%' : '–'}</td><td data-l="Vencimento">${vencTxt(d) || '–'}</td><td data-l="Classificação">${seletor(d)}</td></tr>`;
+};
+$('debts').innerHTML = !dividas.length ? '<p class="sub">Nenhuma dívida. Conta corrente negativa e fatura de cartão aparecem aqui sozinhas pelo extrato. Use “Lançar dívida” para empréstimos, boletos e o que mais faltar.</p>'
+  : CANAIS.map(([k, titulo]) => {
+    const g = dividas.filter(d => (d.canal || 'emprestimo') === k).sort((a,b)=>(b.juros ?? -1) - (a.juros ?? -1));
+    if (!g.length) return '';
+    const sub = g.filter(d => d.no_total !== false).reduce((s,d)=>s+d.saldo,0);
+    return `<div class="dgrupo"><h3>${titulo}<span class="num">${brl(sub)}</span></h3><div class="scroll"><table class="dtab"><thead><tr><th>Dívida</th><th class="num">Saldo</th><th>Juros/mês</th><th>Vencimento</th><th>Classificação</th></tr></thead><tbody>${g.map(linhaDiv).join('')}</tbody></table></div></div>`;
+  }).join('');
 {
   const num = v => { v = String(v ?? '').replace(/[R$\s]/g, ''); if (!v) return null; const n = Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v); return Number.isFinite(n) ? n : NaN; };
   const formAbrir = d => {
@@ -620,20 +665,32 @@ $('debts').innerHTML = !ord.length ? '<p class="sub">Nenhuma dívida lançada. U
     const f = v => v == null ? '' : String(v).replace('.', ',');
     $('d-saldo').value = d ? f(d.saldo) : ''; $('d-juros').value = d ? f(d.juros) : ''; $('d-parcela').value = d ? f(d.parcela) : '';
     $('d-pagas').value = d && d.pagas != null ? d.pagas : ''; $('d-total').value = d && d.total != null ? d.total : '';
+    $('d-canal').value = d ? (d.canal || 'emprestimo') : 'emprestimo'; $('d-venc').value = d && d.vencimento ? d.vencimento : '';
+    $('d-classe').value = d && !d.classificacao_auto ? d.classificacao : '';
     $('d-nome').focus();
   };
+  const corpoDe = d => ({id:d.id, nome:d.nome, saldo:d.saldo, juros:d.juros, parcela:d.parcela, pagas:d.pagas, total:d.total, canal:d.canal, vencimento:d.vencimento, classificacao:d.classificacao_auto ? null : d.classificacao});
   $('d-nova').addEventListener('click', () => { if (!LOCAL) { $('d-msg').textContent = 'Na versão de demonstração não dá para salvar.'; return; } formAbrir(null); }, {signal: SINAL});
   $('d-cancelar').addEventListener('click', () => { $('d-form').hidden = true; }, {signal: SINAL});
   $('d-form').addEventListener('submit', e => {
     e.preventDefault();
     const corpo = {nome: $('d-nome').value.trim(), saldo: num($('d-saldo').value), juros: num($('d-juros').value), parcela: num($('d-parcela').value),
-      pagas: num($('d-pagas').value), total: num($('d-total').value)};
+      pagas: num($('d-pagas').value), total: num($('d-total').value), canal: $('d-canal').value, vencimento: $('d-venc').value || null, classificacao: $('d-classe').value || null};
     if ($('d-id').value) corpo.id = Number($('d-id').value);
     if (!corpo.nome) { $('d-err').textContent = 'Dê um nome à dívida.'; return; }
     if (corpo.saldo == null || Number.isNaN(corpo.saldo) || corpo.saldo < 0) { $('d-err').textContent = 'Informe quanto falta pagar.'; return; }
     for (const k of ['juros','parcela','pagas','total']) if (Number.isNaN(corpo[k])) { $('d-err').textContent = 'Confira os números.'; return; }
     if (corpo.pagas != null && corpo.total != null && corpo.pagas > corpo.total) { $('d-err').textContent = 'Parcelas pagas maior que o total.'; return; }
     try { api('POST', '/api/dividas', corpo); } catch (err) { $('d-err').textContent = err.message; return; }
+    redesenhar();
+  }, {signal: SINAL});
+  $('debts').addEventListener('change', e => {
+    const t = e.target; if (!t.dataset || !t.dataset.classe) return;
+    const k = t.dataset.classe, v = t.value || null;
+    try {
+      if (k[0] === 'c') api('POST', '/api/dividas', {conta_id: Number(k.slice(1)), classificacao: v});
+      else api('POST', '/api/dividas', {...corpoDe(dividas.find(d => String(d.id) === k.slice(1))), classificacao: v});
+    } catch (err) { $('d-msg').textContent = err.message; return; }
     redesenhar();
   }, {signal: SINAL});
   $('debts').addEventListener('click', e => {
@@ -647,6 +704,11 @@ $('debts').innerHTML = !ord.length ? '<p class="sub">Nenhuma dívida lançada. U
       const v = num(document.querySelector(`input[data-taxa="${t.dataset.salvarTaxa}"]`).value);
       if (Number.isNaN(v) || (v != null && (v < 0 || v > 100))) { $('d-msg').textContent = 'Taxa inválida.'; return; }
       try { api('POST', '/api/dividas', {conta_id: Number(t.dataset.salvarTaxa), juros: v}); } catch (err) { $('d-msg').textContent = err.message; return; }
+      redesenhar();
+    } else if (t.dataset.salvarDia) {
+      const v = num(document.querySelector(`input[data-dia="${t.dataset.salvarDia}"]`).value);
+      if (v != null && (!Number.isInteger(v) || v < 1 || v > 31)) { $('d-msg').textContent = 'Dia de vencimento de 1 a 31.'; return; }
+      try { api('POST', '/api/dividas', {conta_id: Number(t.dataset.salvarDia), vencimento: v}); } catch (err) { $('d-msg').textContent = err.message; return; }
       redesenhar();
     }
   }, {signal: SINAL});
