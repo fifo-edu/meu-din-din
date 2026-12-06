@@ -89,6 +89,27 @@ CREATE TABLE IF NOT EXISTS dividas (
     conta_id INTEGER UNIQUE REFERENCES contas(id),   -- preenchido: taxa do cheque especial dessa conta
     atualizado TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS gateway (
+    nome TEXT PRIMARY KEY,               -- 'mercadopago'
+    token TEXT NOT NULL,
+    renovacao TEXT,
+    expira TEXT,
+    conta TEXT,
+    conectado TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cobrancas (
+    id INTEGER PRIMARY KEY,
+    sentido TEXT NOT NULL CHECK (sentido IN ('receber', 'pagar')),
+    descricao TEXT NOT NULL,
+    valor_centavos INTEGER NOT NULL,
+    codigo TEXT UNIQUE NOT NULL,         -- aleatório; vai no link (mdd=...)
+    chave TEXT,                          -- só de quem cobra: prova para marcar como paga
+    link TEXT,
+    status TEXT NOT NULL DEFAULT 'aberta' CHECK (status IN ('aberta', 'paga', 'cancelada')),
+    criada TEXT NOT NULL,
+    paga_em TEXT,
+    forma TEXT
+);
 CREATE TABLE IF NOT EXISTS segredos (
     nome TEXT PRIMARY KEY,
     valor BLOB NOT NULL

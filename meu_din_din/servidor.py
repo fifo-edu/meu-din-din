@@ -11,6 +11,7 @@ Camadas de segurança:
 from __future__ import annotations
 
 import base64
+import hashlib
 import binascii
 import json
 import os
@@ -27,7 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import categorias, ofertas
+from . import categorias, cobranca, ofertas
 from .cofre import Cofre
 from .importador import importar_bytes
 
@@ -67,8 +68,12 @@ class API:
     """Consultas usadas pelo frontend. Separadas do HTTP para facilitar os testes."""
 
     def __init__(self, cofre: Cofre, pasta_dados: Path | None = None, pasta_importar: Path | None = None,
-                 atualizador=None):
+                 atualizador=None, ponte_url: str | None = None, requisitar_mp=None, requisitar_ponte=None):
         self.cofre = cofre
+        self.ponte_url = ponte_url
+        self._req_mp = requisitar_mp or cobranca._requisitar
+        self._req_ponte = requisitar_ponte or cobranca._requisitar_ponte
+        self._conexao_pendente: str | None = None
         self.atualizador = atualizador
         self.pasta_dados = pasta_dados
         self.pasta_importar = pasta_importar
@@ -165,6 +170,177 @@ class API:
                 raise LookupError("dívida não encontrada")
             self.cofre.salvar()
         return self.dividas()
+
+    # ---- Link de pagamento (Mercado Pago da própria pessoa + servidor de aviso) ----
+    def _auditoria(self):
+        if not self.pasta_dados:
+            return None
+        from .privacidade.auditoria import RegistroAuditoria
+        return RegistroAuditoria(Path(self.pasta_dados) / "auditoria_saidas.jsonl")
+
+    def _ponte(self) -> cobranca.Ponte:
+        if not self.ponte_url:
+            raise LookupError("o link de pagamento ainda não está disponível nesta versão")
+        return cobranca.Ponte(self.ponte_url, self._req_ponte, self._auditoria())
+
+    def _mp(self) -> cobranca.MercadoPago:
+        g = self.cofre.consultar("SELECT * FROM gateway WHERE nome='mercadopago'")
+        if not g:
+            raise LookupError("conecte sua conta Mercado Pago primeiro")
+        g = g[0]
+        if g["renovacao"] and g["expira"] and g["expira"] < (datetime.now() + timedelta(days=15)).isoformat():
+            try:
+                self._guardar_token(self._ponte().renovar(g["renovacao"]))
+                g = self.cofre.consultar("SELECT * FROM gateway WHERE nome='mercadopago'")[0]
+            except Exception:
+                pass   # tenta de novo na próxima consulta; o token atual ainda vale
+        return cobranca.MercadoPago(g["token"], self._req_mp, self._auditoria())
+
+    def _guardar_token(self, t: dict, conta: str | None = None) -> None:
+        token = str(t.get("access_token") or "")
+        if not cobranca.token_valido(token):
+            raise ValueError("o Mercado Pago devolveu um token inválido")
+        expira = (datetime.now() + timedelta(seconds=int(t.get("expires_in") or 15552000))).isoformat(timespec="seconds")
+        with self.cofre.trava:
+            self.cofre.conexao.execute(
+                "INSERT INTO gateway (nome, token, renovacao, expira, conta, conectado) VALUES ('mercadopago', ?, ?, ?, ?, ?)"
+                " ON CONFLICT(nome) DO UPDATE SET token=excluded.token, renovacao=excluded.renovacao,"
+                " expira=excluded.expira, conta=COALESCE(excluded.conta, gateway.conta)",
+                (token, t.get("refresh_token"), expira, conta, datetime.now().isoformat(timespec="seconds")))
+            self.cofre.salvar()
+
+    def cobrancas(self) -> dict:
+        g = self.cofre.consultar("SELECT conta, conectado FROM gateway WHERE nome='mercadopago'")
+        itens = [{"id": c["id"], "sentido": c["sentido"], "descricao": c["descricao"],
+                  "valor": _reais(c["valor_centavos"]), "status": c["status"], "criada": c["criada"],
+                  "paga_em": c["paga_em"], "forma": c["forma"],
+                  "link": c["link"] if c["sentido"] == "receber" else None}
+                 for c in self.cofre.consultar("SELECT * FROM cobrancas WHERE status != 'cancelada' ORDER BY id DESC")]
+        return {"disponivel": bool(self.ponte_url), "conectado": g[0] if g else None,
+                "pendente": self._conexao_pendente is not None, "itens": itens}
+
+    def mp_conectar(self) -> dict:
+        ponte = self._ponte()
+        self._conexao_pendente = secrets.token_hex(24)
+        return {"url": ponte.endereco_conexao(self._conexao_pendente)}
+
+    def mp_concluir(self) -> dict:
+        if not self._conexao_pendente:
+            raise LookupError("nenhuma conexão em andamento")
+        t = self._ponte().buscar_token(self._conexao_pendente)
+        if t:
+            self._guardar_token(t)
+            self._conexao_pendente = None
+            try:
+                conta = self._mp().conta()["apelido"]
+                with self.cofre.trava:
+                    self.cofre.conexao.execute("UPDATE gateway SET conta=? WHERE nome='mercadopago'", (conta,))
+                    self.cofre.salvar()
+            except cobranca.ErroGateway:
+                pass
+        return self.cobrancas()
+
+    def mp_desconectar(self) -> dict:
+        with self.cofre.trava:
+            self.cofre.conexao.execute("DELETE FROM gateway WHERE nome='mercadopago'")
+            self.cofre.salvar()
+        self._conexao_pendente = None
+        return self.cobrancas()
+
+    @staticmethod
+    def _valor_desc(d: dict) -> tuple[int, str]:
+        v = d.get("valor")
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0.01 <= v <= 1e6:
+            raise ValueError("valor inválido")
+        desc = re.sub(r"\s+", " ", str(d.get("descricao") or "")).strip()
+        if not 1 <= len(desc) <= 60:
+            raise ValueError("escreva uma descrição curta (até 60 letras)")
+        return round(v * 100), desc
+
+    def criar_cobranca(self, d: dict) -> dict:
+        centavos, desc = self._valor_desc(d)
+        mp, ponte = self._mp(), self._ponte()
+        codigo, chave = secrets.token_hex(16), secrets.token_hex(24)
+        ponte.criar_aviso(codigo, hashlib.sha256(chave.encode()).hexdigest())
+        r = mp.criar_link(centavos, desc, codigo)
+        link = r["link"] + ("&" if "?" in r["link"] else "?") + "mdd=" + codigo
+        with self.cofre.trava:
+            self.cofre.conexao.execute(
+                "INSERT INTO cobrancas (sentido, descricao, valor_centavos, codigo, chave, link, criada)"
+                " VALUES ('receber', ?, ?, ?, ?, ?, ?)",
+                (desc, centavos, codigo, chave, link, datetime.now().isoformat(timespec="seconds")))
+            self.cofre.salvar()
+        return self.cobrancas()
+
+    def registrar_pagamento(self, d: dict) -> dict:
+        """Quem vai pagar guarda o link recebido, para dar baixa sozinho quando pagar."""
+        centavos, desc = self._valor_desc(d)
+        codigo = cobranca.codigo_do_link(str(d.get("link") or ""))
+        if not codigo:
+            raise ValueError("esse link não veio do Meu Din Din")
+        with self.cofre.trava:
+            if self.cofre.consultar("SELECT 1 FROM cobrancas WHERE codigo=?", (codigo,)):
+                raise ValueError("esse link já está na lista")
+            self.cofre.conexao.execute(
+                "INSERT INTO cobrancas (sentido, descricao, valor_centavos, codigo, criada) VALUES ('pagar', ?, ?, ?, ?)",
+                (desc, centavos, codigo, datetime.now().isoformat(timespec="seconds")))
+            self.cofre.salvar()
+        return self.cobrancas()
+
+    def _baixar(self, cid: int, forma: str, quando: str | None = None) -> None:
+        self.cofre.conexao.execute("UPDATE cobrancas SET status='paga', paga_em=?, forma=? WHERE id=? AND status='aberta'",
+                                   (quando or datetime.now().isoformat(timespec="seconds"), forma, cid))
+
+    def verificar_cobrancas(self) -> dict:
+        abertas = self.cofre.consultar("SELECT * FROM cobrancas WHERE status='aberta'")
+        if not abertas:
+            return self.cobrancas()
+        erros, baixas = [], []
+        for c in abertas:   # rede fora da trava do cofre, para a tela não congelar
+            try:
+                if c["sentido"] == "receber":
+                    p = self._mp().consultar(c["codigo"])
+                    if p:
+                        baixas.append((c["id"], p["forma"], p["pago_em"] or None))
+                        try:
+                            self._ponte().marcar_paga(c["codigo"], c["chave"])
+                        except cobranca.ErroGateway:
+                            pass
+                elif self._ofx_confere(c):
+                    baixas.append((c["id"], "extrato", None))
+                elif self.ponte_url and self._ponte().status(c["codigo"]) == "paga":
+                    baixas.append((c["id"], "aviso", None))
+            except (cobranca.ErroGateway, LookupError) as e:
+                erros.append(str(e))
+        if baixas:
+            with self.cofre.trava:
+                for b in baixas:
+                    self._baixar(*b)
+                self.cofre.salvar()
+        return {**self.cobrancas(), "erro": erros[0] if erros else None}
+
+    def _ofx_confere(self, c: dict) -> bool:
+        return bool(self.cofre.consultar(
+            "SELECT 1 FROM lancamentos WHERE valor_centavos=? AND data>=? AND"
+            " (UPPER(descricao) LIKE '%MERCADO%PAGO%' OR UPPER(descricao) LIKE '%MERCADOPAGO%')",
+            (-c["valor_centavos"], c["criada"][:10])))
+
+    def confirmar_cobranca(self, cid: int) -> dict:
+        with self.cofre.trava:
+            if not self.cofre.consultar("SELECT 1 FROM cobrancas WHERE id=? AND status='aberta'", (cid,)):
+                raise LookupError("cobrança não encontrada")
+            self._baixar(cid, "manual")
+            self.cofre.salvar()
+        return self.cobrancas()
+
+    def cancelar_cobranca(self, cid: int) -> dict:
+        with self.cofre.trava:
+            cur = self.cofre.conexao.execute(
+                "UPDATE cobrancas SET status='cancelada' WHERE id=? AND status='aberta'", (cid,))
+            if not cur.rowcount:
+                raise LookupError("cobrança não encontrada")
+            self.cofre.salvar()
+        return self.cobrancas()
 
     def pasta(self) -> dict:
         return {"caminho": str(self.pasta_importar) if self.pasta_importar else None}
@@ -565,6 +741,8 @@ def criar_servidor(api: API | Sessao, porta: int = 8765, pasta_web: Path = PASTA
                     self._json(api.auditoria())
                 elif url.path == "/api/dividas":
                     self._json(api.dividas())
+                elif url.path == "/api/cobrancas":
+                    self._json(api.cobrancas())
                 elif url.path == "/api/atualizacao":
                     self._json(api.atualizacao())
                 elif url.path == "/api/pasta":
@@ -624,6 +802,21 @@ def criar_servidor(api: API | Sessao, porta: int = 8765, pasta_web: Path = PASTA
                     self._json(api.salvar_divida(corpo))
                 elif md := re.fullmatch(r"/api/dividas/(\d+)/apagar", caminho):
                     self._json(api.apagar_divida(int(md.group(1))))
+                elif caminho == "/api/cobrancas":
+                    self._json(api.criar_cobranca(corpo))
+                elif caminho == "/api/cobrancas/pagar":
+                    self._json(api.registrar_pagamento(corpo))
+                elif caminho == "/api/cobrancas/verificar":
+                    self._json(api.verificar_cobrancas())
+                elif mcb := re.fullmatch(r"/api/cobrancas/(\d+)/(confirmar|cancelar)", caminho):
+                    f = api.confirmar_cobranca if mcb.group(2) == "confirmar" else api.cancelar_cobranca
+                    self._json(f(int(mcb.group(1))))
+                elif caminho == "/api/mp/conectar":
+                    self._json(api.mp_conectar())
+                elif caminho == "/api/mp/concluir":
+                    self._json(api.mp_concluir())
+                elif caminho == "/api/mp/desconectar":
+                    self._json(api.mp_desconectar())
                 elif caminho == "/api/atualizacao":
                     self._json(api.configurar_atualizacao(corpo.get("ligado")))
                 elif caminho == "/api/atualizacao/verificar":
@@ -639,6 +832,8 @@ def criar_servidor(api: API | Sessao, porta: int = 8765, pasta_web: Path = PASTA
                 self._json({"erro": str(e)}, HTTPStatus.BAD_REQUEST)
             except LookupError as e:
                 self._json({"erro": str(e)}, HTTPStatus.NOT_FOUND)
+            except cobranca.ErroGateway as e:
+                self._json({"erro": str(e)}, HTTPStatus.BAD_GATEWAY)
 
     servidor = ThreadingHTTPServer(("127.0.0.1", porta), Manipulador)
     real = servidor.server_address[1]

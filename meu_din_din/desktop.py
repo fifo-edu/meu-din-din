@@ -27,6 +27,7 @@ import webbrowser
 from pathlib import Path
 
 from .atualizacao import Atualizador
+from .cobranca import PONTE_PADRAO
 from .cofre import Cofre, SenhaIncorreta
 from .servidor import API, Sessao, criar_servidor
 from .vigia import Vigia
@@ -102,7 +103,7 @@ def main() -> int:
         vigia.iniciar()
         estado.update(cofre=cofre, vigia=vigia)
         logging.info("cofre aberto")
-        return API(cofre, dados, pasta, atualizador)
+        return API(cofre, dados, pasta, atualizador, ponte_url=os.environ.get("MDD_PONTE") or PONTE_PADRAO or None)
 
     def travar() -> None:
         vigia, cofre = estado.pop("vigia", None), estado.pop("cofre", None)

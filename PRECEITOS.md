@@ -56,6 +56,14 @@ o interruptor "Procurar atualizações" estiver ligado, o programa lê um arquiv
 público com o número da última versão. Nada do usuário é enviado; cada consulta
 entra no registro (P6). O programa só avisa e mostra o link: não baixa nem instala nada.
 
+Finalidade "cobranca_link" (link de pagamento): só existe depois que o usuário
+conecta a própria conta Mercado Pago ou guarda um link recebido. Ao Mercado Pago
+da própria pessoa vão o valor, a descrição e um código aleatório da cobrança; ao
+servidor de aviso da Big Service vai só o código aleatório (e, para marcar como
+paga, uma chave que só quem cobrou tem). O token da conta fica no cofre. O
+dinheiro vai direto de quem paga para quem cobra. Consultas só acontecem com
+cobrança aberta, e cada uma entra no registro (P6).
+
 ## P10. Ofertas escolhidas no computador
 O app pode mostrar ofertas de parceiros (como forma de se manter gratuito), mas:
 o catálogo é o mesmo para todos, a escolha de qual oferta mostrar é feita no

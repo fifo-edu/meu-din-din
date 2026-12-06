@@ -147,6 +147,7 @@ button.kpi[aria-expanded=true]{box-shadow:inset 0 0 0 1.5px #3b82f6;border-color
 .dform{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0;padding:16px;border:1px solid var(--line);border-radius:14px}
 .dform label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
 .dform input{font:15px Manrope,system-ui,sans-serif;min-height:36px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.lnk{background:none;border:0;padding:0;color:var(--gd);text-decoration:underline;cursor:pointer;font:inherit;min-height:0}
 .dform .acts{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .debt .acoes{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px}
 .debt .acoes input{width:90px;font:14px Manrope,sans-serif;min-height:28px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
@@ -315,7 +316,20 @@ section[hidden]{display:none}
     <label>Total de parcelas<input id="d-total" inputmode="numeric"></label>
     <div class="acts"><button class="pri" type="submit" id="d-salvar">Salvar</button><button type="button" id="d-cancelar">Cancelar</button><span class="sub" id="d-err" style="margin:0;color:var(--red)"></span></div>
   </form>
-  <div id="debts"></div>
+  <div id="debts" style="margin-top:22px"></div>
+  <div id="cob" hidden>
+    <h2 style="margin-top:34px">Links de pagamento</h2>
+    <p class="sub">Cobre um amigo por Pix ou cartão. O dinheiro cai direto na sua conta Mercado Pago, e a baixa acontece sozinha nos dois lados quando ele também usa o Meu Din Din.</p>
+    <div id="cob-conta" class="sub" style="margin:0"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="pri" id="cob-nova">Gerar link de pagamento</button><button id="cob-recebi">Recebi um link para pagar</button><button id="cob-verificar">Ver se já pagaram</button><span class="sub" id="cob-msg" style="margin:0;align-self:center"></span></div>
+    <form class="dform" id="cob-form" hidden>
+      <label>Descrição<input id="cob-desc" maxlength="60" required placeholder="Ex.: Pizza de sexta"></label>
+      <label>Valor (R$)<input id="cob-valor" inputmode="decimal" required></label>
+      <label id="cob-link-l" hidden>Link recebido<input id="cob-link" placeholder="Cole aqui o link que seu amigo mandou"></label>
+      <div class="acts"><button class="pri" type="submit" id="cob-salvar">Gerar link</button><button type="button" id="cob-cancelar">Cancelar</button><span class="sub" id="cob-err" style="margin:0;color:var(--red)"></span></div>
+    </form>
+    <div id="cob-lista"></div>
+  </div>
 </section>
 
 <section id="v-orcamento" class="band" hidden>
@@ -635,6 +649,89 @@ $('debts').innerHTML = !ord.length ? '<p class="sub">Nenhuma dívida lançada. U
       redesenhar();
     }
   }, {signal: SINAL});
+}
+
+/* ---- Links de pagamento (Mercado Pago da própria pessoa) ---- */
+{
+  let cob = null;
+  try { if (LOCAL) cob = api('GET', '/api/cobrancas'); } catch (_) { cob = null; }
+  const num = v => { v = String(v ?? '').replace(/[R$\s]/g, ''); if (!v) return null; const n = Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v); return Number.isFinite(n) ? n : NaN; };
+  const dataBR = s => s ? s.slice(8,10) + '/' + s.slice(5,7) : '';
+  const desenhar = c => {
+    cob = c;
+    $('cob').hidden = !c;
+    if (!c) return;
+    const lig = c.conectado;
+    $('cob-conta').innerHTML = !c.disponivel
+      ? 'O link de pagamento ainda não está ligado nesta versão. Você já pode guardar links que receber para dar baixa pelo extrato.'
+      : lig ? `Conta Mercado Pago conectada${lig.conta ? `: <b>${esc(lig.conta)}</b>` : ''}. <button type="button" id="cob-desc-mp" class="lnk">Desconectar</button>`
+      : `<button type="button" id="cob-conectar">Conectar minha conta Mercado Pago</button> Só precisa para cobrar; para pagar, não.`;
+    $('cob-nova').hidden = !(c.disponivel && lig);
+    const abertas = c.itens.filter(i => i.status === 'aberta').length;
+    $('cob-verificar').hidden = !abertas;
+    const st = i => i.status === 'paga' ? `<span class="tag">paga ${dataBR(i.paga_em)}${i.forma ? ' · ' + esc(i.forma) : ''}</span>` : '<span class="tag" style="background:var(--bg)">aguardando</span>';
+    $('cob-lista').innerHTML = !c.itens.length ? '' : c.itens.map(i => `<div class="debt"><h3>${i.sentido === 'receber' ? 'A receber' : 'A pagar'} · ${esc(i.descricao)} ${st(i)}</h3><span class="num" style="font:400 24px 'Instrument Serif',serif">${brl(i.valor)}</span><span class="meta">criada em ${dataBR(i.criada)}</span><span></span><span></span>${i.status !== 'aberta' ? '' : `<div class="acoes">${i.link ? `<button type="button" data-copiar="${i.id}">Copiar link</button>` : ''}<button type="button" data-confirmar-c="${i.id}">${i.sentido === 'receber' ? 'Já recebi' : 'Já paguei'}</button><button type="button" data-cancelar-c="${i.id}">Cancelar</button></div>`}</div>`).join('');
+  };
+  desenhar(cob);
+  let modo = 'receber';
+  const abrirForm = m => {
+    modo = m; $('cob-form').hidden = false; $('cob-err').textContent = '';
+    $('cob-link-l').hidden = m !== 'pagar'; $('cob-salvar').textContent = m === 'pagar' ? 'Guardar' : 'Gerar link';
+    $('cob-desc').value = ''; $('cob-valor').value = ''; $('cob-link').value = ''; $('cob-desc').focus();
+  };
+  const msg = t => { $('cob-msg').textContent = t; };
+  $('cob-nova').addEventListener('click', () => abrirForm('receber'), {signal: SINAL});
+  $('cob-recebi').addEventListener('click', () => abrirForm('pagar'), {signal: SINAL});
+  $('cob-cancelar').addEventListener('click', () => { $('cob-form').hidden = true; }, {signal: SINAL});
+  $('cob-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const corpo = {descricao: $('cob-desc').value.trim(), valor: num($('cob-valor').value)};
+    if (!corpo.descricao) { $('cob-err').textContent = 'Escreva uma descrição.'; return; }
+    if (corpo.valor == null || Number.isNaN(corpo.valor) || corpo.valor <= 0) { $('cob-err').textContent = 'Informe o valor.'; return; }
+    if (modo === 'pagar') corpo.link = $('cob-link').value.trim();
+    $('cob-err').textContent = modo === 'pagar' ? '' : 'Gerando…';
+    try { desenhar(api('POST', modo === 'pagar' ? '/api/cobrancas/pagar' : '/api/cobrancas', corpo)); } catch (err) { $('cob-err').textContent = err.message; return; }
+    $('cob-form').hidden = true;
+    msg(modo === 'pagar' ? 'Guardado. Pague pelo link; a baixa vem sozinha.' : 'Link pronto. Use “Copiar link” e mande para quem vai pagar.');
+  }, {signal: SINAL});
+  let espera = null;
+  $('cob').addEventListener('click', async e => {
+    const t = e.target.closest('button'); if (!t) return;
+    try {
+      if (t.id === 'cob-conectar') {
+        const r = api('POST', '/api/mp/conectar', {});
+        window.open(r.url, '_blank', 'noopener');
+        msg('Autorize no Mercado Pago, na janela que abriu. Esta tela atualiza sozinha.');
+        let n = 0; clearInterval(espera);
+        espera = setInterval(() => {
+          if (++n > 200 || SINAL.aborted) { clearInterval(espera); return; }
+          try { const c = api('POST', '/api/mp/concluir', {}); if (c.conectado) { clearInterval(espera); desenhar(c); msg('Conta conectada.'); } } catch (_) { clearInterval(espera); }
+        }, 3000);
+      } else if (t.id === 'cob-desc-mp') {
+        if (t.dataset.confirmar !== '1') { t.dataset.confirmar = '1'; t.textContent = 'Confirmar: desconectar'; return; }
+        desenhar(api('POST', '/api/mp/desconectar', {})); msg('');
+      } else if (t.id === 'cob-verificar') {
+        msg('Consultando…'); const r = api('POST', '/api/cobrancas/verificar', {}); desenhar(r);
+        msg(r.erro ? r.erro : 'Consulta feita.');
+      } else if (t.dataset.copiar) {
+        const i = cob.itens.find(x => String(x.id) === t.dataset.copiar);
+        await navigator.clipboard.writeText(i.link); t.textContent = 'Copiado';
+      } else if (t.dataset.confirmarC) {
+        desenhar(api('POST', `/api/cobrancas/${t.dataset.confirmarC}/confirmar`, {}));
+      } else if (t.dataset.cancelarC) {
+        if (t.dataset.confirmar !== '1') { t.dataset.confirmar = '1'; t.textContent = 'Confirmar: cancelar'; return; }
+        desenhar(api('POST', `/api/cobrancas/${t.dataset.cancelarC}/cancelar`, {}));
+      }
+    } catch (err) { msg(err.message); }
+  }, {signal: SINAL});
+  // Com cobrança aberta e a tela de dívidas à vista, consulta a cada 2 minutos.
+  if (cob && cob.itens.some(i => i.status === 'aberta')) {
+    const auto = setInterval(() => {
+      if (SINAL.aborted) { clearInterval(auto); return; }
+      if (document.hidden || $('v-dividas').hidden) return;
+      try { desenhar(api('POST', '/api/cobrancas/verificar', {})); } catch (_) {}
+    }, 120000);
+  }
 }
 
 /* ---- Conselhos ---- */
