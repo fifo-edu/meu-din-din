@@ -212,7 +212,7 @@ class API:
     def cobrancas(self) -> dict:
         g = self.cofre.consultar("SELECT conta, conectado FROM gateway WHERE nome='mercadopago'")
         itens = [{"id": c["id"], "sentido": c["sentido"], "descricao": c["descricao"],
-                  "valor": _reais(c["valor_centavos"]), "status": c["status"], "criada": c["criada"],
+                  "pessoa": c["pessoa"], "valor": _reais(c["valor_centavos"]), "status": c["status"], "criada": c["criada"],
                   "paga_em": c["paga_em"], "forma": c["forma"],
                   "link": c["link"] if c["sentido"] == "receber" else None}
                  for c in self.cofre.consultar("SELECT * FROM cobrancas WHERE status != 'cancelada' ORDER BY id DESC")]
@@ -248,6 +248,13 @@ class API:
         return self.cobrancas()
 
     @staticmethod
+    def _pessoa(d: dict) -> str | None:
+        p = re.sub(r"\s+", " ", str(d.get("pessoa") or "")).strip()
+        if len(p) > 60:
+            raise ValueError("nome grande demais (até 60 letras)")
+        return p or None
+
+    @staticmethod
     def _valor_desc(d: dict) -> tuple[int, str]:
         v = d.get("valor")
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0.01 <= v <= 1e6:
@@ -259,6 +266,7 @@ class API:
 
     def criar_cobranca(self, d: dict) -> dict:
         centavos, desc = self._valor_desc(d)
+        pessoa = self._pessoa(d)
         mp, ponte = self._mp(), self._ponte()
         codigo, chave = secrets.token_hex(16), secrets.token_hex(24)
         ponte.criar_aviso(codigo, hashlib.sha256(chave.encode()).hexdigest())
@@ -266,15 +274,16 @@ class API:
         link = r["link"] + ("&" if "?" in r["link"] else "?") + "mdd=" + codigo
         with self.cofre.trava:
             self.cofre.conexao.execute(
-                "INSERT INTO cobrancas (sentido, descricao, valor_centavos, codigo, chave, link, criada)"
-                " VALUES ('receber', ?, ?, ?, ?, ?, ?)",
-                (desc, centavos, codigo, chave, link, datetime.now().isoformat(timespec="seconds")))
+                "INSERT INTO cobrancas (sentido, descricao, pessoa, valor_centavos, codigo, chave, link, criada)"
+                " VALUES ('receber', ?, ?, ?, ?, ?, ?, ?)",
+                (desc, pessoa, centavos, codigo, chave, link, datetime.now().isoformat(timespec="seconds")))
             self.cofre.salvar()
         return self.cobrancas()
 
     def registrar_pagamento(self, d: dict) -> dict:
         """Quem vai pagar guarda o link recebido, para dar baixa sozinho quando pagar."""
         centavos, desc = self._valor_desc(d)
+        pessoa = self._pessoa(d)
         codigo = cobranca.codigo_do_link(str(d.get("link") or ""))
         if not codigo:
             raise ValueError("esse link não veio do Meu Din Din")
@@ -282,8 +291,8 @@ class API:
             if self.cofre.consultar("SELECT 1 FROM cobrancas WHERE codigo=?", (codigo,)):
                 raise ValueError("esse link já está na lista")
             self.cofre.conexao.execute(
-                "INSERT INTO cobrancas (sentido, descricao, valor_centavos, codigo, criada) VALUES ('pagar', ?, ?, ?, ?)",
-                (desc, centavos, codigo, datetime.now().isoformat(timespec="seconds")))
+                "INSERT INTO cobrancas (sentido, descricao, pessoa, valor_centavos, codigo, criada)"
+                " VALUES ('pagar', ?, ?, ?, ?, ?)", (desc, pessoa, centavos, codigo, datetime.now().isoformat(timespec="seconds")))
             self.cofre.salvar()
         return self.cobrancas()
 

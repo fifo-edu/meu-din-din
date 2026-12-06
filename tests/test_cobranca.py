@@ -90,8 +90,9 @@ def test_dois_usuarios_baixa_automatica(tmp_path, ponte):
     assert p.entregar_token(q["state"][0]) is None        # entregue uma vez só
 
     # Pedro cobra R$ 50
-    r = pedro.criar_cobranca({"descricao": "Pizza de sexta", "valor": 50})
+    r = pedro.criar_cobranca({"descricao": "Pizza de sexta", "valor": 50, "pessoa": "Carlos"})
     c = r["itens"][0]
+    assert c["pessoa"] == "Carlos" and "Carlos" not in json.dumps(mp.preferencias)
     assert c["status"] == "aberta" and c["link"].startswith("https://www.mercadopago.com.br/")
     codigo = cobranca.codigo_do_link(c["link"])
     pref = list(mp.preferencias.values())[0]

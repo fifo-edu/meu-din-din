@@ -323,6 +323,7 @@ section[hidden]{display:none}
     <div id="cob-conta" class="sub" style="margin:0"></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="pri" id="cob-nova">Gerar link de pagamento</button><button id="cob-recebi">Recebi um link para pagar</button><button id="cob-verificar">Ver se já pagaram</button><span class="sub" id="cob-msg" style="margin:0;align-self:center"></span></div>
     <form class="dform" id="cob-form" hidden>
+      <label id="cob-pessoa-l">Quem vai pagar<input id="cob-pessoa" maxlength="60" placeholder="Ex.: Pedro"></label>
       <label>Descrição<input id="cob-desc" maxlength="60" required placeholder="Ex.: Pizza de sexta"></label>
       <label>Valor (R$)<input id="cob-valor" inputmode="decimal" required></label>
       <label id="cob-link-l" hidden>Link recebido<input id="cob-link" placeholder="Cole aqui o link que seu amigo mandou"></label>
@@ -670,14 +671,15 @@ $('debts').innerHTML = !ord.length ? '<p class="sub">Nenhuma dívida lançada. U
     const abertas = c.itens.filter(i => i.status === 'aberta').length;
     $('cob-verificar').hidden = !abertas;
     const st = i => i.status === 'paga' ? `<span class="tag">paga ${dataBR(i.paga_em)}${i.forma ? ' · ' + esc(i.forma) : ''}</span>` : '<span class="tag" style="background:var(--bg)">aguardando</span>';
-    $('cob-lista').innerHTML = !c.itens.length ? '' : c.itens.map(i => `<div class="debt"><h3>${i.sentido === 'receber' ? 'A receber' : 'A pagar'} · ${esc(i.descricao)} ${st(i)}</h3><span class="num" style="font:400 24px 'Instrument Serif',serif">${brl(i.valor)}</span><span class="meta">criada em ${dataBR(i.criada)}</span><span></span><span></span>${i.status !== 'aberta' ? '' : `<div class="acoes">${i.link ? `<button type="button" data-copiar="${i.id}">Copiar link</button>` : ''}<button type="button" data-confirmar-c="${i.id}">${i.sentido === 'receber' ? 'Já recebi' : 'Já paguei'}</button><button type="button" data-cancelar-c="${i.id}">Cancelar</button></div>`}</div>`).join('');
+    $('cob-lista').innerHTML = !c.itens.length ? '' : c.itens.map(i => `<div class="debt"><h3>${i.sentido === 'receber' ? (i.pessoa ? `${esc(i.pessoa)} me deve` : 'A receber') : (i.pessoa ? `Devo a ${esc(i.pessoa)}` : 'A pagar')} · ${esc(i.descricao)} ${st(i)}</h3><span class="num" style="font:400 24px 'Instrument Serif',serif">${brl(i.valor)}</span><span class="meta">criada em ${dataBR(i.criada)}</span><span></span><span></span>${i.status !== 'aberta' ? '' : `<div class="acoes">${i.link ? `<button type="button" data-copiar="${i.id}">Copiar link</button>` : ''}<button type="button" data-confirmar-c="${i.id}">${i.sentido === 'receber' ? 'Já recebi' : 'Já paguei'}</button><button type="button" data-cancelar-c="${i.id}">Cancelar</button></div>`}</div>`).join('');
   };
   desenhar(cob);
   let modo = 'receber';
   const abrirForm = m => {
     modo = m; $('cob-form').hidden = false; $('cob-err').textContent = '';
     $('cob-link-l').hidden = m !== 'pagar'; $('cob-salvar').textContent = m === 'pagar' ? 'Guardar' : 'Gerar link';
-    $('cob-desc').value = ''; $('cob-valor').value = ''; $('cob-link').value = ''; $('cob-desc').focus();
+    $('cob-pessoa-l').firstChild.textContent = m === 'pagar' ? 'A quem vou pagar' : 'Quem vai pagar';
+    $('cob-pessoa').value = ''; $('cob-desc').value = ''; $('cob-valor').value = ''; $('cob-link').value = ''; $('cob-pessoa').focus();
   };
   const msg = t => { $('cob-msg').textContent = t; };
   $('cob-nova').addEventListener('click', () => abrirForm('receber'), {signal: SINAL});
@@ -685,7 +687,7 @@ $('debts').innerHTML = !ord.length ? '<p class="sub">Nenhuma dívida lançada. U
   $('cob-cancelar').addEventListener('click', () => { $('cob-form').hidden = true; }, {signal: SINAL});
   $('cob-form').addEventListener('submit', e => {
     e.preventDefault();
-    const corpo = {descricao: $('cob-desc').value.trim(), valor: num($('cob-valor').value)};
+    const corpo = {pessoa: $('cob-pessoa').value.trim(), descricao: $('cob-desc').value.trim(), valor: num($('cob-valor').value)};
     if (!corpo.descricao) { $('cob-err').textContent = 'Escreva uma descrição.'; return; }
     if (corpo.valor == null || Number.isNaN(corpo.valor) || corpo.valor <= 0) { $('cob-err').textContent = 'Informe o valor.'; return; }
     if (modo === 'pagar') corpo.link = $('cob-link').value.trim();

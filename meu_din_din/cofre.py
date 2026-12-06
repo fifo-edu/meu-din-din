@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS cobrancas (
     id INTEGER PRIMARY KEY,
     sentido TEXT NOT NULL CHECK (sentido IN ('receber', 'pagar')),
     descricao TEXT NOT NULL,
+    pessoa TEXT,                         -- quem paga (ou a quem pagar); só no cofre, não sai
     valor_centavos INTEGER NOT NULL,
     codigo TEXT UNIQUE NOT NULL,         -- aleatório; vai no link (mdd=...)
     chave TEXT,                          -- só de quem cobra: prova para marcar como paga
@@ -148,6 +149,9 @@ class Cofre:
             self._sal = secrets.token_bytes(16)
             self._chave = _derivar(senha, self._sal)
         self.conexao.executescript(ESQUEMA)
+        # cofres da 0.1.3 já têm a tabela cobrancas sem a coluna pessoa
+        if "pessoa" not in {r[1] for r in self.conexao.execute("PRAGMA table_info(cobrancas)")}:
+            self.conexao.execute("ALTER TABLE cobrancas ADD COLUMN pessoa TEXT")
         self.conexao.execute("PRAGMA foreign_keys = ON")
 
     def segredo(self, nome: str) -> bytes:
