@@ -198,7 +198,9 @@ code{font-size:13px;overflow-wrap:anywhere;background:var(--panel);padding:2px 6
 section[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){.tg::after{transition:none}}
 @media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:1060px){.app>nav{grid-template-columns:minmax(0,1fr);justify-items:center;gap:4px;padding:8px 16px}nav .meio{display:none}nav .grupo,nav .grupo.e{justify-content:center}.filtro{position:static;justify-self:end;margin-top:2px}}
+@media(max-width:1200px){.app>nav{gap:4px}nav a{padding:0 8px;font-size:14px}nav .grupo{gap:2px}}
+@media(max-width:470px){nav a{padding:0 6px;font-size:13px}nav .grupo{flex-wrap:nowrap}}
+@media(max-width:1110px){.app>nav{grid-template-columns:minmax(0,1fr);justify-items:center;gap:4px;padding:8px 16px}nav .meio{display:none}nav .grupo,nav .grupo.e{justify-content:center}.filtro{position:static;justify-self:end;margin-top:2px}}
 @media(max-width:600px){nav a{padding:0 9px;font-size:14px}table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mute);font-size:13px;text-align:left}.bar{grid-template-columns:6.5em minmax(0,1fr) auto}}
 </style>
 </head>
@@ -207,7 +209,7 @@ section[hidden]{display:none}
 <h1 aria-label="Meu Din Din"><span aria-hidden="true"><em>Meu</em> D<i class="ii">ı<b class="moeda"></b></i>n D<i class="ii">ı<b class="moeda m2"></b></i>n</span></h1></header>
 <div class="app">
 <nav aria-label="Seções">
-  <div class="grupo e"><a href="#painel">Painel</a><a href="#todo-mes">Todo Mês</a><a href="#orcamento">Orçamento</a><a href="#lancamentos">Lançamentos</a></div>
+  <div class="grupo e"><a href="#painel">Painel</a><a href="#todo-mes">Todo Santo Mês</a><a href="#orcamento">Orçamento</a><a href="#lancamentos">Lançamentos</a></div>
   <span class="meio" aria-hidden="true"></span>
   <div class="grupo d"><a href="#dividas">Dívidas</a><a href="#conselhos">Conselhos</a><a href="#relatorio">Relatório</a><a href="#privacidade">Privacidade</a></div>
 <div class="importar" id="importar">
@@ -271,7 +273,7 @@ section[hidden]{display:none}
 </section>
 
 <section id="v-todo-mes" class="band" hidden>
-  <h2>Todo Mês</h2>
+  <h2>Todo Santo Mês</h2>
   <p class="sub" id="fixsum"></p>
   <div class="card" style="margin-bottom:22px">
     <div class="fig" style="min-height:120px"><svg id="cal" role="img" aria-label="Dias de vencimento das contas fixas no mês"></svg></div>
@@ -287,7 +289,7 @@ section[hidden]{display:none}
 
 <section id="v-orcamento" class="band" hidden>
   <h2 id="o-tit">Orçamento do mês</h2>
-  <p class="sub">A meta vale para os gastos do dia a dia. As contas fixas da tela Todo Mês ficam fora dela.</p>
+  <p class="sub">A meta vale para os gastos do dia a dia. As contas fixas da tela Todo Santo Mês ficam fora dela.</p>
   <div class="ometa">
     <label class="campo" for="o-total">Meta para gastos variáveis no mês<span class="in"><span>R$</span><input id="o-total" inputmode="decimal" autocomplete="off"></span></label>
     <div class="card" style="padding:14px 16px"><span class="sub" style="margin:0">Fixos do mês (fora da meta)</span><div id="o-fixos" style="font:400 26px/1.2 'Instrument Serif',serif"></div><a href="#todo-mes" class="sub" style="margin:0;color:var(--gd)">Ver contas fixas</a></div>
@@ -886,7 +888,7 @@ if (LOCAL) $('modo').textContent = 'Seus dados, lidos do cofre local.';
 
 /* ---- Navegação por hash ---- */
 const views = ['painel','todo-mes','orcamento','lancamentos','dividas','conselhos','relatorio','privacidade'];
-const titulos = {painel:'Painel','todo-mes':'Todo Mês',orcamento:'Orçamento',lancamentos:'Lançamentos',dividas:'Dívidas',conselhos:'Conselhos',relatorio:'Relatório',privacidade:'Privacidade'};
+const titulos = {painel:'Painel','todo-mes':'Todo Santo Mês',orcamento:'Orçamento',lancamentos:'Lançamentos',dividas:'Dívidas',conselhos:'Conselhos',relatorio:'Relatório',privacidade:'Privacidade'};
 const show = () => {
   const v = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'painel';
   views.forEach(n => { $('v-'+n).hidden = n!==v; });
