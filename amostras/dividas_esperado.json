@@ -1,0 +1,38 @@
+[
+ {
+  "id": null,
+  "origem": "cheque_especial",
+  "conta_id": 2,
+  "nome": "Cheque especial · Itaú · conta final 7890",
+  "saldo": 840.0,
+  "juros": 8.2,
+  "parcela": null,
+  "pagas": null,
+  "total": null,
+  "encargos_30d": 68.9
+ },
+ {
+  "id": 2,
+  "origem": "manual",
+  "conta_id": null,
+  "nome": "Empréstimo pessoal",
+  "saldo": 6200.0,
+  "juros": 3.9,
+  "parcela": 690.0,
+  "pagas": 4,
+  "total": 12,
+  "encargos_30d": null
+ },
+ {
+  "id": 3,
+  "origem": "manual",
+  "conta_id": null,
+  "nome": "Cartão parcelado",
+  "saldo": 1200.0,
+  "juros": null,
+  "parcela": null,
+  "pagas": null,
+  "total": null,
+  "encargos_30d": null
+ }
+]

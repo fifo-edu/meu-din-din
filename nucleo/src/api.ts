@@ -25,6 +25,11 @@ function intervalo(de?: string | null, ate?: string | null): [string, string] | 
   return [de!, ate!];
 }
 
+/** Encargos do cheque especial (juros, IOF) na conta corrente. */
+const ENCARGOS = /JUROS|IOF|ENCARGO|CHEQUE ESPECIAL|LIMITE/i;
+const agora = () => { const d = new Date(), p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+
 const brl = (v: number) => v.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
 export class API {
@@ -43,6 +48,68 @@ export class API {
       saldo_data: l.saldo_data, lancamentos: l.lancamentos, saldo: reais(l.saldo_centavos),
       nome: l.apelido || `${l.instituicao} · ${l.tipo === 'cartao' ? 'cartão' : 'conta'} final ${l.final}`,
     }));
+  }
+
+  // ---- Dívidas: lançadas à mão + cheque especial (conta corrente com saldo negativo) ----
+  dividas() {
+    const cfg = new Map(this.cofre.consultar<Linha>('SELECT conta_id, juros_mes FROM dividas WHERE conta_id IS NOT NULL')
+      .map(r => [r.conta_id, r.juros_mes]));
+    const res: Record<string, unknown>[] = [];
+    for (const c of this.contas()) {
+      if (c.tipo !== 'conta' || (c.saldo ?? 0) >= 0) continue;
+      const base = c.saldo_data ? new Date(String(c.saldo_data) + 'T00:00:00Z') : new Date(Date.UTC(this.hoje().getFullYear(), this.hoje().getMonth(), this.hoje().getDate()));
+      base.setUTCDate(base.getUTCDate() - 30);
+      const desde = base.toISOString().slice(0, 10);
+      const encargos = this.cofre.consultar<Linha>('SELECT valor_centavos, descricao FROM lancamentos WHERE conta_id=? AND data>=? AND valor_centavos<0', [c.id, desde])
+        .filter(l => ENCARGOS.test(String(l.descricao ?? ''))).reduce((s, l) => s - Number(l.valor_centavos), 0);
+      res.push({ id: null, origem: 'cheque_especial', conta_id: c.id, nome: `Cheque especial · ${c.nome}`,
+        saldo: Math.round(-(c.saldo as number) * 100) / 100, juros: cfg.has(c.id) ? cfg.get(c.id) : null,
+        parcela: null, pagas: null, total: null, encargos_30d: reais(encargos) });
+    }
+    for (const r of this.cofre.consultar<Linha>('SELECT * FROM dividas WHERE conta_id IS NULL ORDER BY id')) {
+      res.push({ id: r.id, origem: 'manual', conta_id: null, nome: r.nome, saldo: reais(r.saldo_centavos), juros: r.juros_mes,
+        parcela: reais(r.parcela_centavos), pagas: r.pagas, total: r.total, encargos_30d: null });
+    }
+    return res;
+  }
+
+  async salvarDivida(d: any) {
+    d = d || {};
+    const num = (chave: string, min = 0, max = 1e9, obrigatorio = false): number | null => {
+      const v = d[chave];
+      if (v === null || v === undefined || v === '') { if (obrigatorio) throw new ErroPedido(`informe ${chave}`); return null; }
+      if (typeof v !== 'number' || !(v >= min && v <= max)) throw new ErroPedido(`valor inválido em ${chave}`);
+      return v;
+    };
+    const juros = num('juros', 0, 100);
+    if (d.conta_id !== null && d.conta_id !== undefined) {
+      const conta = Number(d.conta_id);
+      if (!this.cofre.consultar("SELECT 1 FROM contas WHERE id=? AND tipo='conta'", [conta]).length) throw new NaoEncontrado('conta não encontrada');
+      this.cofre.executar("INSERT INTO dividas (nome, juros_mes, conta_id, atualizado) VALUES ('Cheque especial', ?, ?, ?) ON CONFLICT(conta_id) DO UPDATE SET juros_mes=excluded.juros_mes, atualizado=excluded.atualizado",
+        [juros, conta, agora()]);
+    } else {
+      const nome = String(d.nome ?? '').trim();
+      if (nome.length < 1 || nome.length > 80) throw new ErroPedido('dê um nome à dívida (até 80 letras)');
+      const saldo = num('saldo', 0, 1e9, true)!, parcela = num('parcela', 0.01, 1e8), pagas = num('pagas', 0, 1200), total = num('total', 1, 1200);
+      if (pagas !== null && total !== null && pagas > total) throw new ErroPedido('parcelas pagas maior que o total');
+      const valores = [nome, Math.round(saldo * 100), juros, parcela === null ? null : Math.round(parcela * 100),
+        pagas === null ? null : Math.trunc(pagas), total === null ? null : Math.trunc(total), agora()];
+      if (d.id) {
+        const r = this.cofre.executar('UPDATE dividas SET nome=?, saldo_centavos=?, juros_mes=?, parcela_centavos=?, pagas=?, total=?, atualizado=? WHERE id=? AND conta_id IS NULL', [...valores, Number(d.id)]);
+        if (!r.mudancas) throw new NaoEncontrado('dívida não encontrada');
+      } else {
+        this.cofre.executar('INSERT INTO dividas (nome, saldo_centavos, juros_mes, parcela_centavos, pagas, total, atualizado) VALUES (?, ?, ?, ?, ?, ?, ?)', valores);
+      }
+    }
+    await this.cofre.salvar();
+    return this.dividas();
+  }
+
+  async apagarDivida(id: number) {
+    const r = this.cofre.executar('DELETE FROM dividas WHERE id=? AND conta_id IS NULL', [id]);
+    if (!r.mudancas) throw new NaoEncontrado('dívida não encontrada');
+    await this.cofre.salvar();
+    return this.dividas();
   }
 
   lancamentos(o: { mes?: string; conta?: number; q?: string; limite?: number; de?: string; ate?: string } = {}) {
@@ -261,6 +328,7 @@ export class API {
       if (p === '/api/orcamento') return this.orcamento(q.mes);
       if (p === '/api/ofertas') return this.ofertas();
       if (p === '/api/auditoria') return this.auditoria();
+      if (p === '/api/dividas') return this.dividas();
     }
     throw new NaoEncontrado('não encontrado');
   }
@@ -274,6 +342,8 @@ export class API {
       if ((m = /^\/api\/lancamentos\/(\d+)\/categoria$/.exec(p))) return this.corrigirCategoria(Number(m[1]), corpo?.categoria);
       if ((m = /^\/api\/ofertas\/([a-z0-9-]+)\/ocultar$/.exec(p))) return this.ocultarOferta(m[1]);
       if (p === '/api/orcamento') return this.salvarOrcamento(corpo?.mes, corpo?.meta, corpo?.categorias);
+      if (p === '/api/dividas') return this.salvarDivida(corpo);
+      if ((m = /^\/api\/dividas\/(\d+)\/apagar$/.exec(p))) return this.apagarDivida(Number(m[1]));
     }
     throw new NaoEncontrado('não encontrado');
   }

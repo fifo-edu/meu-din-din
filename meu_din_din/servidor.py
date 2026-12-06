@@ -21,7 +21,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -33,6 +33,9 @@ from .importador import importar_bytes
 
 # Fora da meta de gastos variáveis: contas fixas, receitas, faturas, investimentos e transferências.
 CATEGORIAS_FIXAS = tuple(sorted(categorias.FIXAS | categorias.FORA_DOS_GASTOS | {"Transferência"}))
+
+# Lançamentos de encargos do cheque especial (juros, IOF) na conta corrente.
+ENCARGOS = re.compile(r"JUROS|IOF|ENCARGO|CHEQUE ESPECIAL|LIMITE", re.I)
 
 MAX_IMPORTAR = 20 * 1024 * 1024   # um OFX em base64 dentro de JSON
 
@@ -86,6 +89,82 @@ class API:
         if self.atualizador is None:
             raise LookupError("este servidor não procura atualizações")
         return {"disponivel": True, **self.atualizador.verificar()}
+
+    # ---- Dívidas: lançadas à mão + cheque especial (conta corrente com saldo negativo) ----
+    def dividas(self) -> list[dict]:
+        cfg = {r["conta_id"]: r for r in self.cofre.consultar(
+            "SELECT conta_id, juros_mes FROM dividas WHERE conta_id IS NOT NULL")}
+        res: list[dict] = []
+        for c in self.contas():
+            if c["tipo"] != "conta" or (c["saldo"] or 0) >= 0:
+                continue
+            desde = (date.fromisoformat(c["saldo_data"]) if c["saldo_data"] else date.today()) - timedelta(days=30)
+            encargos = sum(-l["valor_centavos"] for l in self.cofre.consultar(
+                "SELECT valor_centavos, descricao FROM lancamentos WHERE conta_id=? AND data>=? AND valor_centavos<0",
+                (c["id"], desde.isoformat())) if ENCARGOS.search(l["descricao"] or ""))
+            res.append({"id": None, "origem": "cheque_especial", "conta_id": c["id"],
+                        "nome": f"Cheque especial · {c['nome']}", "saldo": round(-c["saldo"], 2),
+                        "juros": cfg.get(c["id"], {}).get("juros_mes"), "parcela": None, "pagas": None,
+                        "total": None, "encargos_30d": _reais(encargos)})
+        for r in self.cofre.consultar("SELECT * FROM dividas WHERE conta_id IS NULL ORDER BY id"):
+            res.append({"id": r["id"], "origem": "manual", "conta_id": None, "nome": r["nome"],
+                        "saldo": _reais(r["saldo_centavos"]), "juros": r["juros_mes"],
+                        "parcela": _reais(r["parcela_centavos"]), "pagas": r["pagas"], "total": r["total"],
+                        "encargos_30d": None})
+        return res
+
+    def salvar_divida(self, d: dict) -> list[dict]:
+        def num(chave, minimo=0.0, maximo=1e9, obrigatorio=False):
+            v = d.get(chave)
+            if v in (None, ""):
+                if obrigatorio:
+                    raise ValueError(f"informe {chave}")
+                return None
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not (minimo <= v <= maximo):
+                raise ValueError(f"valor inválido em {chave}")
+            return v
+        juros = num("juros", 0, 100)
+        agora = datetime.now().isoformat(timespec="seconds")
+        with self.cofre.trava:
+            if d.get("conta_id") is not None:          # taxa do cheque especial de uma conta
+                conta = int(d["conta_id"])
+                if not self.cofre.consultar("SELECT 1 FROM contas WHERE id=? AND tipo='conta'", (conta,)):
+                    raise LookupError("conta não encontrada")
+                self.cofre.conexao.execute(
+                    "INSERT INTO dividas (nome, juros_mes, conta_id, atualizado) VALUES ('Cheque especial', ?, ?, ?)"
+                    " ON CONFLICT(conta_id) DO UPDATE SET juros_mes=excluded.juros_mes, atualizado=excluded.atualizado",
+                    (juros, conta, agora))
+            else:
+                nome = str(d.get("nome") or "").strip()
+                if not 1 <= len(nome) <= 80:
+                    raise ValueError("dê um nome à dívida (até 80 letras)")
+                saldo = num("saldo", 0, 1e9, obrigatorio=True)
+                parcela = num("parcela", 0.01, 1e8)
+                pagas, total = num("pagas", 0, 1200), num("total", 1, 1200)
+                if pagas is not None and total is not None and pagas > total:
+                    raise ValueError("parcelas pagas maior que o total")
+                valores = (nome, round(saldo * 100), juros, None if parcela is None else round(parcela * 100),
+                           None if pagas is None else int(pagas), None if total is None else int(total), agora)
+                if d.get("id"):
+                    cur = self.cofre.conexao.execute(
+                        "UPDATE dividas SET nome=?, saldo_centavos=?, juros_mes=?, parcela_centavos=?, pagas=?,"
+                        " total=?, atualizado=? WHERE id=? AND conta_id IS NULL", (*valores, int(d["id"])))
+                    if not cur.rowcount:
+                        raise LookupError("dívida não encontrada")
+                else:
+                    self.cofre.conexao.execute(
+                        "INSERT INTO dividas (nome, saldo_centavos, juros_mes, parcela_centavos, pagas, total,"
+                        " atualizado) VALUES (?, ?, ?, ?, ?, ?, ?)", valores)
+            self.cofre.salvar()
+        return self.dividas()
+
+    def apagar_divida(self, divida_id: int) -> list[dict]:
+        with self.cofre.trava:
+            cur = self.cofre.conexao.execute("DELETE FROM dividas WHERE id=? AND conta_id IS NULL", (divida_id,))
+            if not cur.rowcount:
+                raise LookupError("dívida não encontrada")
+            self.cofre.salvar()
+        return self.dividas()
 
     def pasta(self) -> dict:
         return {"caminho": str(self.pasta_importar) if self.pasta_importar else None}
@@ -484,6 +563,8 @@ def criar_servidor(api: API | Sessao, porta: int = 8765, pasta_web: Path = PASTA
                     self._json(api.ofertas())
                 elif url.path == "/api/auditoria":
                     self._json(api.auditoria())
+                elif url.path == "/api/dividas":
+                    self._json(api.dividas())
                 elif url.path == "/api/atualizacao":
                     self._json(api.atualizacao())
                 elif url.path == "/api/pasta":
@@ -539,6 +620,10 @@ def criar_servidor(api: API | Sessao, porta: int = 8765, pasta_web: Path = PASTA
                     self._json(api.ocultar_oferta(mo.group(1)))
                 elif caminho == "/api/importar":
                     self._json(api.importar(corpo.get("nome", ""), corpo.get("dados", "")))
+                elif caminho == "/api/dividas":
+                    self._json(api.salvar_divida(corpo))
+                elif md := re.fullmatch(r"/api/dividas/(\d+)/apagar", caminho):
+                    self._json(api.apagar_divida(int(md.group(1))))
                 elif caminho == "/api/atualizacao":
                     self._json(api.configurar_atualizacao(corpo.get("ligado")))
                 elif caminho == "/api/atualizacao/verificar":

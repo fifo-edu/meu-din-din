@@ -35,6 +35,10 @@ CREATE TABLE IF NOT EXISTS orcamentos (
   categorias TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS regras (assinatura TEXT PRIMARY KEY, categoria TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS ofertas_ocultas (id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS dividas (
+  id INTEGER PRIMARY KEY, nome TEXT NOT NULL, saldo_centavos INTEGER NOT NULL DEFAULT 0, juros_mes REAL,
+  parcela_centavos INTEGER, pagas INTEGER, total INTEGER, conta_id INTEGER UNIQUE REFERENCES contas(id),
+  atualizado TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS segredos (nome TEXT PRIMARY KEY, valor BLOB NOT NULL);
 `;
 

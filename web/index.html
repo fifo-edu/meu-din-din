@@ -132,6 +132,25 @@ h2{font:400 30px/1.1 'Instrument Serif',serif;margin:0 0 14px}
 .kpi b{display:block;font:400 clamp(26px,2.6vw,34px)/1.1 'Instrument Serif',serif;white-space:nowrap}
 .kpi span{font-size:13px;color:var(--mute)}
 .kpi small{display:block;font-size:13px;margin-top:4px;color:var(--mute)}
+button.kpi{font:inherit;color:inherit;text-align:left;cursor:pointer;min-height:0}
+button.kpi:hover{border-color:var(--g)}
+button.kpi[aria-expanded=true]{box-shadow:inset 0 0 0 1.5px #3b82f6;border-color:transparent}
+.kpi b.neg{color:var(--red)}
+.kdet{margin-top:12px;border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--bg)}
+.kdet h3{margin:0 0 8px;font-size:15px}
+.kdet table{width:100%;border-collapse:collapse;font-size:14px}
+.kdet td{padding:6px 0;border-bottom:1px solid var(--line)}
+.kdet td.num{text-align:right;white-space:nowrap}
+.kdet tr.tot td{font-weight:700;border-bottom:0}
+.kdet .rod{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;font-size:14px}
+.kdet .rod a{color:var(--gd)}
+.dform{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0;padding:16px;border:1px solid var(--line);border-radius:14px}
+.dform label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.dform input{font:15px Manrope,system-ui,sans-serif;min-height:36px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.dform .acts{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.debt .acoes{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px}
+.debt .acoes input{width:90px;font:14px Manrope,sans-serif;min-height:28px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
+.debt .tag{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--gl);color:var(--gd);margin-left:8px;font-weight:500}
 .grid2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px}
 .card{border:1px solid var(--line);border-radius:16px;padding:20px;background:var(--bg)}
 .fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
@@ -245,6 +264,7 @@ section[hidden]{display:none}
     <div class="serial" id="serial" style="margin-top:22px">Novembro de 2026 · 4 instituições · 212 lançamentos</div>
     <h1 id="headline">Em novembro você gastou mais do que em outubro</h1>
     <div class="kpis" id="kpis"></div>
+    <div class="kdet" id="kdet" hidden></div>
   </div>
   <div class="band grid2">
     <div class="card">
@@ -284,6 +304,17 @@ section[hidden]{display:none}
 <section id="v-dividas" class="band" hidden>
   <h2>Dívidas</h2>
   <p class="sub" id="debtsum"></p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="d-nova">Lançar dívida</button><span class="sub" id="d-msg" style="margin:0;align-self:center"></span></div>
+  <form class="dform" id="d-form" hidden>
+    <input type="hidden" id="d-id">
+    <label>Nome<input id="d-nome" maxlength="80" required placeholder="Ex.: Empréstimo pessoal"></label>
+    <label>Quanto falta pagar (R$)<input id="d-saldo" inputmode="decimal" required></label>
+    <label>Juros ao mês (%)<input id="d-juros" inputmode="decimal" placeholder="Ex.: 3,9"></label>
+    <label>Valor da parcela (R$)<input id="d-parcela" inputmode="decimal"></label>
+    <label>Parcelas pagas<input id="d-pagas" inputmode="numeric"></label>
+    <label>Total de parcelas<input id="d-total" inputmode="numeric"></label>
+    <div class="acts"><button class="pri" type="submit" id="d-salvar">Salvar</button><button type="button" id="d-cancelar">Cancelar</button><span class="sub" id="d-err" style="margin:0;color:var(--red)"></span></div>
+  </form>
   <div id="debts"></div>
 </section>
 
@@ -429,6 +460,10 @@ if (LOCAL) {
     cats = Object.entries(d.categorias).map(([c, v]) => ({c, set:v[m0]||0, out:v[m1]||0, nov:v[m2]||0}));
     entradas = {set:d.entradas[m0]||0, out:d.entradas[m1]||0, nov:d.entradas[m2]||0};
     dividas = [];
+    try {
+      dividas = api('GET', '/api/dividas').map(d => ({id:d.id, origem:d.origem, conta_id:d.conta_id, nome:d.nome, saldo:d.saldo||0,
+        juros:d.juros, parcela:d.parcela, pagas:d.pagas, total:d.total, encargos:d.encargos_30d}));
+    } catch (_) { dividas = []; }
     tx = d.lancamentos.map(l => [l.data.slice(8,10)+'/'+l.data.slice(5,7), l.descricao, l.categoria, l.conta, l.valor, l.automatica, l.id, l.data]);
     FIXAS_API = d.fixas.map(f => [f.nome, f.categoria, f.dia, f.valor, f.conta]);
     log = api('GET', '/api/auditoria').map(e => [String(e.quando||'').slice(11,16), e.evento, e.finalidade, e.conteudo ? JSON.stringify(e.conteudo) : (e.motivo||'')]);
@@ -446,12 +481,30 @@ const divTot = dividas.reduce((s,x)=>s+x.saldo,0);
 $('headline').textContent = ERRO_API ? `Não foi possível ler os dados: ${ERRO_API}` : !tx.length ? (APP ? 'Toque em “Importar OFX” para trazer seus extratos.' : 'Coloque seus arquivos OFX na pasta de importação para começar.') :
   `Em ${nomeMes(REF).toLowerCase()} você gastou ${brl(totNov).replace(/,\d\d$/,'')}, ${Math.abs(pct)}% ${pct>=0?'a mais':'a menos'} que em ${nomeMes(MESES[1].iso).toLowerCase()}, ` + (sobraNov > 0 ? `e sobraram ${brl(sobraNov)}` : 'e não sobrou nada');
 $('serial').textContent = `${nomeMes(REF)} de ${ANO} · ${contas.length} conta${contas.length===1?'':'s'} e cartões · ${tx.filter(t=>t[7] ? t[7].startsWith(REF) : true).length} lançamentos`;
-$('kpis').innerHTML = [
-  ['Saldo consolidado', brl(saldo), 'contas menos faturas abertas'],
-  ['Faturas abertas', brl(faturas), LOCAL ? (n => `${n} cart${n===1?'ão':'ões'}`)(contas.filter(c=>c.tipo==='cartao').length) : 'Nubank vence 12/12'],
-  ['Dívidas', dividas.length ? brl(divTot) : '–', dividas.length ? `${dividas.length} contratos` : 'nenhuma cadastrada'],
-  ['Sobrou no mês', brl(Math.max(0, sobraNov)), `meta sugerida: ${brl(Math.round(entradas.nov*0.1))}`]
-].map(([l,v,s])=>`<div class="kpi"><span>${l}</span><b>${v}</b><small>${s}</small></div>`).join('');
+const faltou = sobraNov < 0;
+const KPIS = [
+  ['saldo', 'Saldo consolidado', brl(saldo), 'contas menos faturas abertas', saldo < 0],
+  ['faturas', 'Faturas abertas', brl(faturas), LOCAL ? (n => `${n} cart${n===1?'ão':'ões'}`)(contas.filter(c=>c.tipo==='cartao').length) : 'Nubank vence 12/12', false],
+  ['dividas', 'Dívidas', dividas.length ? brl(divTot) : '–', dividas.length ? `${dividas.length} dívida${dividas.length===1?'':'s'}` : 'nenhuma lançada', false],
+  ['sobra', faltou ? 'Faltou no mês' : 'Sobrou no mês', brl(Math.abs(sobraNov)), `meta sugerida: ${brl(Math.round(entradas.nov*0.1))}`, faltou]
+];
+$('kpis').innerHTML = KPIS.map(([id,l,v,sub,neg])=>`<button type="button" class="kpi" data-k="${id}" aria-expanded="false" aria-controls="kdet"><span>${l}</span><b class="${neg?'neg':''}">${v}</b><small>${sub} · ver detalhes</small></button>`).join('');
+const linhas = (rows, total) => `<table>${rows.map(([a,b])=>`<tr><td>${esc(a)}</td><td class="num">${b}</td></tr>`).join('')}${total ? `<tr class="tot"><td>${esc(total[0])}</td><td class="num">${total[1]}</td></tr>` : ''}</table>`;
+const detalhe = k => {
+  const cartoes = contas.filter(c=>c.tipo==='cartao'), correntes = contas.filter(c=>c.tipo==='conta');
+  if (k === 'saldo') return `<h3>Saldo consolidado</h3>` + (contas.length ? linhas([...correntes.map(c=>[c.nome, brl(c.valor)]), ...cartoes.map(c=>[c.nome + ' (fatura)', brl(-c.valor)])], ['Total', brl(saldo)]) : '<p class="sub">Importe um extrato para ver as contas.</p>');
+  if (k === 'faturas') return `<h3>Faturas abertas</h3>` + (cartoes.length ? linhas(cartoes.map(c=>[c.nome, brl(c.valor)]), ['Total', brl(faturas)]) : '<p class="sub">Nenhum cartão importado.</p>') + `<div class="rod"><a href="#lancamentos">Ver lançamentos dos cartões</a></div>`;
+  if (k === 'dividas') return `<h3>Dívidas</h3>` + (dividas.length ? linhas(dividas.map(d=>[d.nome + (d.juros != null ? ` · ${String(d.juros).replace('.',',')}% ao mês` : ''), brl(d.saldo)]), ['Total', brl(divTot)]) : '<p class="sub">Nenhuma dívida. O cheque especial aparece aqui sozinho quando uma conta fica negativa.</p>') + `<div class="rod"><a href="#dividas">Lançar ou editar dívidas</a></div>`;
+  const top = [...cats].sort((a,b)=>b.nov-a.nov).slice(0,3);
+  return `<h3>${faltou ? 'Faltou' : 'Sobrou'} em ${nomeMes(REF).toLowerCase()}</h3>` + linhas([['Entradas', brl(entradas.nov)], ['Gastos', brl(-totNov)]], [faltou ? 'Faltou' : 'Sobrou', brl(sobraNov)]) +
+    (top.length ? `<p class="sub" style="margin:10px 0 0">Maiores gastos: ${top.map(t=>`${esc(t.c)} ${brl(t.nov)}`).join(' · ')}</p>` : '') + `<div class="rod"><a href="#relatorio">Ver relatório</a></div>`;
+};
+document.querySelectorAll('#kpis .kpi').forEach(b => b.addEventListener('click', () => {
+  const aberto = b.getAttribute('aria-expanded') === 'true';
+  document.querySelectorAll('#kpis .kpi').forEach(x => x.setAttribute('aria-expanded', 'false'));
+  if (aberto) { $('kdet').hidden = true; return; }
+  b.setAttribute('aria-expanded', 'true'); $('kdet').innerHTML = detalhe(b.dataset.k); $('kdet').hidden = false;
+}, {signal: SINAL}));
 
 const maxC = Math.max(1, ...cats.map(x=>x.nov));
 $('cats').innerHTML = [...cats].sort((a,b)=>b.nov-a.nov).map(x=>{
@@ -528,14 +581,61 @@ $('tx').addEventListener('click', e => { const b = e.target.closest('[data-ok]')
   confirmados.add(i); renderTx(); });
 renderTx();
 
-/* ---- Dívidas: ordem pela maior taxa (avalanche) ---- */
-const ord = [...dividas].sort((a,b)=>b.juros-a.juros);
+/* ---- Dívidas: ordem pela maior taxa (avalanche); cheque especial vem dos extratos ---- */
+const redesenhar = () => { if (APP && APP.redesenhar) APP.redesenhar(); else location.reload(); };
+const pctTxt = j => j == null ? '' : String(j).replace('.', ',');
+const ord = [...dividas].sort((a,b)=>(b.juros ?? 99) - (a.juros ?? 99));
 $('debtsum').textContent = !dividas.length ? '' : `${brl(divTot)} no total. Pague primeiro a de juros mais altos; a ordem abaixo já está assim.`;
-$('debts').innerHTML = !ord.length ? '<p class="sub">Nenhuma dívida cadastrada ainda. Em breve dá para cadastrar e o app também vai reconhecer parcelas e juros nos lançamentos.</p>' : ord.map((d,i)=>{
-  const prog = d.total ? d.pagas/d.total*100 : 0;
-  const meta = d.total ? `${d.pagas} de ${d.total} parcelas de ${brl(d.parcela)} · ${String(d.juros).replace('.',',')}% ao mês` : `${String(d.juros).replace('.',',')}% ao mês · sem parcelas, cresce todo dia`;
-  return `<div class="debt"><h3><span class="rank">${i+1}</span>${esc(d.nome)}</h3><span class="num" style="font:400 24px 'Instrument Serif',serif">${brl(d.saldo)}</span><span class="meta">${meta}</span><span></span><span class="t"><i style="width:${prog}%"></i></span></div>`;
+$('debts').innerHTML = !ord.length ? '<p class="sub">Nenhuma dívida lançada. Use “Lançar dívida” para empréstimos e financiamentos. O cheque especial aparece aqui sozinho quando uma conta corrente fica negativa no extrato.</p>' : ord.map((d,i)=>{
+  const prog = d.total ? (d.pagas||0)/d.total*100 : 0;
+  const taxa = d.juros != null ? `${pctTxt(d.juros)}% ao mês` : 'taxa não informada';
+  const meta = d.origem === 'cheque_especial'
+    ? `${taxa} · sem parcelas, cresce todo dia` + (d.encargos ? ` · ${brl(d.encargos)} de juros e IOF nos últimos 30 dias` : '')
+    : (d.total ? `${d.pagas||0} de ${d.total} parcelas` + (d.parcela ? ` de ${brl(d.parcela)}` : '') + ` · ${taxa}` : taxa);
+  const acoes = !LOCAL ? '' : d.origem === 'cheque_especial'
+    ? `<div class="acoes"><label>Taxa do seu cheque especial (% ao mês) <input data-taxa="${d.conta_id}" inputmode="decimal" value="${pctTxt(d.juros)}"></label><button type="button" data-salvar-taxa="${d.conta_id}">Salvar taxa</button></div>`
+    : `<div class="acoes"><button type="button" data-editar="${d.id}">Editar</button><button type="button" data-apagar="${d.id}">Apagar</button></div>`;
+  return `<div class="debt"><h3><span class="rank">${i+1}</span>${esc(d.nome)}${d.origem === 'cheque_especial' ? '<span class="tag">do extrato</span>' : ''}</h3><span class="num" style="font:400 24px 'Instrument Serif',serif">${brl(d.saldo)}</span><span class="meta">${meta}</span><span></span><span class="t"><i style="width:${prog}%"></i></span>${acoes}</div>`;
 }).join('');
+{
+  const num = v => { v = String(v ?? '').replace(/[R$\s]/g, ''); if (!v) return null; const n = Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v); return Number.isFinite(n) ? n : NaN; };
+  const formAbrir = d => {
+    $('d-form').hidden = false; $('d-err').textContent = '';
+    $('d-id').value = d ? d.id : ''; $('d-nome').value = d ? d.nome : '';
+    const f = v => v == null ? '' : String(v).replace('.', ',');
+    $('d-saldo').value = d ? f(d.saldo) : ''; $('d-juros').value = d ? f(d.juros) : ''; $('d-parcela').value = d ? f(d.parcela) : '';
+    $('d-pagas').value = d && d.pagas != null ? d.pagas : ''; $('d-total').value = d && d.total != null ? d.total : '';
+    $('d-nome').focus();
+  };
+  $('d-nova').addEventListener('click', () => { if (!LOCAL) { $('d-msg').textContent = 'Na versão de demonstração não dá para salvar.'; return; } formAbrir(null); }, {signal: SINAL});
+  $('d-cancelar').addEventListener('click', () => { $('d-form').hidden = true; }, {signal: SINAL});
+  $('d-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const corpo = {nome: $('d-nome').value.trim(), saldo: num($('d-saldo').value), juros: num($('d-juros').value), parcela: num($('d-parcela').value),
+      pagas: num($('d-pagas').value), total: num($('d-total').value)};
+    if ($('d-id').value) corpo.id = Number($('d-id').value);
+    if (!corpo.nome) { $('d-err').textContent = 'Dê um nome à dívida.'; return; }
+    if (corpo.saldo == null || Number.isNaN(corpo.saldo) || corpo.saldo < 0) { $('d-err').textContent = 'Informe quanto falta pagar.'; return; }
+    for (const k of ['juros','parcela','pagas','total']) if (Number.isNaN(corpo[k])) { $('d-err').textContent = 'Confira os números.'; return; }
+    if (corpo.pagas != null && corpo.total != null && corpo.pagas > corpo.total) { $('d-err').textContent = 'Parcelas pagas maior que o total.'; return; }
+    try { api('POST', '/api/dividas', corpo); } catch (err) { $('d-err').textContent = err.message; return; }
+    redesenhar();
+  }, {signal: SINAL});
+  $('debts').addEventListener('click', e => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.editar) formAbrir(dividas.find(d => String(d.id) === t.dataset.editar));
+    else if (t.dataset.apagar) {
+      if (t.dataset.confirmar !== '1') { t.dataset.confirmar = '1'; t.textContent = 'Confirmar: apagar'; return; }
+      try { api('POST', `/api/dividas/${t.dataset.apagar}/apagar`, {}); } catch (err) { $('d-msg').textContent = err.message; return; }
+      redesenhar();
+    } else if (t.dataset.salvarTaxa) {
+      const v = num(document.querySelector(`input[data-taxa="${t.dataset.salvarTaxa}"]`).value);
+      if (Number.isNaN(v) || (v != null && (v < 0 || v > 100))) { $('d-msg').textContent = 'Taxa inválida.'; return; }
+      try { api('POST', '/api/dividas', {conta_id: Number(t.dataset.salvarTaxa), juros: v}); } catch (err) { $('d-msg').textContent = err.message; return; }
+      redesenhar();
+    }
+  }, {signal: SINAL});
+}
 
 /* ---- Conselhos ---- */
 const deliv = cats.find(x=>x.c==='Delivery') || {nov:0,out:1};

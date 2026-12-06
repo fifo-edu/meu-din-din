@@ -412,3 +412,45 @@ def test_importar_pela_tela(tmp_path):
         if esperado == 200:
             assert json.loads(resp.read())["novos"] > 0
     srv.shutdown(); srv.server_close()
+
+
+def test_dividas_manual_e_cheque_especial(tmp_path):
+    from pathlib import Path
+    amostra = Path(__file__).resolve().parent.parent / "amostras" / "itau.ofx"
+    c = Cofre(tmp_path / "cofre.mdd", SENHA)
+    importar_bytes(c, amostra.read_bytes(), "itau.ofx")
+    api = API(c, tmp_path)
+    assert api.dividas() == []                                    # saldo positivo: sem cheque especial
+
+    conta = c.consultar("SELECT id, saldo_data FROM contas WHERE tipo='conta'")[0]
+    c.conexao.execute("UPDATE contas SET saldo_centavos=-84000 WHERE id=?", (conta["id"],))
+    c.conexao.execute(
+        "INSERT INTO lancamentos (conta_id, chave, data, valor_centavos, descricao) VALUES (?, 'x1', ?, -6890, ?)",
+        (conta["id"], conta["saldo_data"], "JUROS CHEQUE ESPECIAL"))
+    [ce] = api.dividas()
+    assert ce["origem"] == "cheque_especial" and ce["saldo"] == 840 and ce["juros"] is None
+    assert ce["encargos_30d"] == 68.9
+
+    api.salvar_divida({"conta_id": conta["id"], "juros": 8.2})
+    assert api.dividas()[0]["juros"] == 8.2
+
+    lista = api.salvar_divida({"nome": "Empréstimo pessoal", "saldo": 6200, "juros": 3.9,
+                               "parcela": 690, "pagas": 4, "total": 12})
+    emp = next(d for d in lista if d["origem"] == "manual")
+    assert emp["saldo"] == 6200 and emp["parcela"] == 690 and emp["total"] == 12
+
+    api.salvar_divida({"id": emp["id"], "nome": "Empréstimo pessoal", "saldo": 5600, "juros": 3.9})
+    assert next(d for d in api.dividas() if d["id"] == emp["id"])["saldo"] == 5600
+
+    for ruim in ({"nome": "", "saldo": 1}, {"nome": "X", "saldo": -1}, {"nome": "X", "saldo": "10"},
+                 {"nome": "X", "saldo": 1, "pagas": 5, "total": 3}, {"nome": "X", "saldo": 1, "juros": 500}):
+        with pytest.raises(ValueError):
+            api.salvar_divida(ruim)
+    with pytest.raises(LookupError):
+        api.apagar_divida(99999)
+    assert [d["origem"] for d in api.apagar_divida(emp["id"])] == ["cheque_especial"]
+
+    # o cofre reaberto guarda as dívidas
+    api.salvar_divida({"nome": "Cartão parcelado", "saldo": 1200})
+    c2 = Cofre(tmp_path / "cofre.mdd", SENHA)
+    assert any(d["nome"] == "Cartão parcelado" for d in API(c2, tmp_path).dividas())

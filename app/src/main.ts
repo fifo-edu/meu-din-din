@@ -55,6 +55,7 @@ function rodarTela() {
 }
 
 (window as any).MDD_APP = {
+  redesenhar: () => rodarTela(),
   get: (url: string) => api!.obter(url),
   post: (url: string, corpo: unknown) => {
     api!.enviar(url, corpo).catch(e => aviso(`Não foi possível salvar: ${(e as Error).message}`));
