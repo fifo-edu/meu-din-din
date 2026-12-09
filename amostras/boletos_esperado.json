@@ -1,0 +1,95 @@
+{
+ "casos": [
+  {
+   "entrada": "34191.11111 11111.111115 11111.111115 1 16610000023045",
+   "hoje": "2026-12-09",
+   "esperado": {
+    "tipo": "bancario",
+    "codigo_barras": "34191166100000230451111111111111111111111111",
+    "banco_codigo": "341",
+    "emissor": "Itaú",
+    "valor": 230.45,
+    "vencimento": "2026-12-15"
+   }
+  },
+  {
+   "entrada": "34191166100000230451111111111111111111111111",
+   "hoje": "2026-12-09",
+   "esperado": {
+    "tipo": "bancario",
+    "codigo_barras": "34191166100000230451111111111111111111111111",
+    "banco_codigo": "341",
+    "emissor": "Itaú",
+    "valor": 230.45,
+    "vencimento": "2026-12-15"
+   }
+  },
+  {
+   "entrada": "23791111111111111111511111111115817370000150000",
+   "hoje": "2026-12-09",
+   "esperado": {
+    "tipo": "bancario",
+    "codigo_barras": "23798173700001500001111111111111111111111111",
+    "banco_codigo": "237",
+    "emissor": "Bradesco",
+    "valor": 1500.0,
+    "vencimento": "2027-03-01"
+   }
+  },
+  {
+   "entrada": "00191971200000010002222222222222222222222222",
+   "hoje": "2024-05-01",
+   "esperado": {
+    "tipo": "bancario",
+    "codigo_barras": "00191971200000010002222222222222222222222222",
+    "banco_codigo": "001",
+    "emissor": "Banco do Brasil",
+    "valor": 10.0,
+    "vencimento": "2024-05-10"
+   }
+  },
+  {
+   "entrada": "838900000013879000482027612201234566789012345675",
+   "hoje": "2026-12-09",
+   "esperado": {
+    "tipo": "arrecadacao",
+    "codigo_barras": "83890000001879000482026122012345678901234567",
+    "banco_codigo": null,
+    "emissor": "Energia elétrica e gás",
+    "valor": 187.9,
+    "vencimento": "2026-12-20"
+   }
+  },
+  {
+   "entrada": "82850000000991200482026123112345678901234567",
+   "hoje": "2026-12-09",
+   "esperado": {
+    "tipo": "arrecadacao",
+    "codigo_barras": "82850000000991200482026123112345678901234567",
+    "banco_codigo": null,
+    "emissor": "Saneamento",
+    "valor": 99.12,
+    "vencimento": "2026-12-31"
+   }
+  },
+  {
+   "entrada": "828500000000991200482026612311234560789012345676",
+   "hoje": "2026-12-09",
+   "erro": "um dos blocos não confere: confira a digitação"
+  },
+  {
+   "entrada": "123",
+   "hoje": "2026-12-09",
+   "erro": "não parece um boleto: a linha digitável tem 47 ou 48 números"
+  }
+ ],
+ "pdf": "JVBERi0xLjQKMSAwIG9iaiA8PCAvTGVuZ3RoIDczIC9GaWx0ZXIgL0ZsYXRlRGVjb2RlID4+CnN0cmVhbQp4nHMKUdB3M1SwVAhJUzA0AKGQFAWNoNTkzKR8hZR8hYLE9MSU/CIFYxNDS0M0YIrENDM0MzM0AANLS0sDTYWQLAXXEABCfRYLCmVuZHN0cmVhbQplbmRvYmoKJSVFT0Y=",
+ "pdf_esperado": {
+  "tipo": "bancario",
+  "codigo_barras": "34196166100000099901111111111111111111111111",
+  "banco_codigo": "341",
+  "emissor": "Itaú",
+  "valor": 99.9,
+  "vencimento": "2026-12-15"
+ }
+}

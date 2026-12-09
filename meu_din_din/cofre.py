@@ -90,7 +90,8 @@ CREATE TABLE IF NOT EXISTS dividas (
     atualizado TEXT NOT NULL,
     canal TEXT,              -- conta, cartao, boleto, emprestimo, pessoa, outro
     classificacao TEXT,      -- em_dia, atrasada, negociando, acordo (vazio: automática)
-    vencimento TEXT          -- boleto/dívida: AAAA-MM-DD; cartão: dia do mês
+    vencimento TEXT,         -- boleto/dívida: AAAA-MM-DD; cartão: dia do mês
+    codigo_barras TEXT       -- boleto lido pela linha digitável (some da lista quando o pagamento aparece no extrato)
 );
 CREATE TABLE IF NOT EXISTS gateway (
     nome TEXT PRIMARY KEY,               -- 'mercadopago'
@@ -154,7 +155,7 @@ class Cofre:
         self.conexao.executescript(ESQUEMA)
         # cofres de versões anteriores: acrescenta colunas novas
         for tabela, coluna in (("cobrancas", "pessoa"), ("dividas", "canal"), ("dividas", "classificacao"),
-                               ("dividas", "vencimento")):
+                               ("dividas", "vencimento"), ("dividas", "codigo_barras")):
             if coluna not in {r[1] for r in self.conexao.execute(f"PRAGMA table_info({tabela})")}:
                 self.conexao.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} TEXT")
         self.conexao.execute("PRAGMA foreign_keys = ON")

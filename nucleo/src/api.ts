@@ -2,6 +2,7 @@
  * As mesmas respostas da API do servidor Python (meu_din_din/servidor.py), mas
  * chamadas direto, sem HTTP. No celular, a tela fala com `chamar()` em vez de fetch.
  */
+import { lerBoleto, lerBoletoPdf } from './boleto.ts';
 import type { SqlValue } from 'sql.js';
 import { Cofre } from './cofre.ts';
 import { assinatura, CATEGORIAS_FIXAS, FIXAS, FORA_DOS_GASTOS } from './categorias.ts';
@@ -82,7 +83,9 @@ export class API {
           juros: g.juros_mes ?? null, vencimento: dia ? String(dia) : null, no_total: classe !== 'em_dia' }, atrasada, g.classificacao));
       }
     }
+    const pagos = this.boletosPagos();
     for (const r of this.cofre.consultar<Linha>('SELECT * FROM dividas WHERE conta_id IS NULL ORDER BY id')) {
+      if (pagos.has(Number(r.id))) continue;
       const venc = /^\d{4}-\d{2}-\d{2}$/.test(String(r.vencimento ?? '')) ? String(r.vencimento) : null;
       res.push(item({ origem: 'manual', canal: r.canal || 'emprestimo', id: r.id, nome: r.nome, saldo: reais(r.saldo_centavos), juros: r.juros_mes,
         parcela: reais(r.parcela_centavos), pagas: r.pagas, total: r.total, vencimento: venc }, !!venc && venc < hoje, r.classificacao));
@@ -92,6 +95,28 @@ export class API {
         saldo: reais(c.valor_centavos) }, false, null));
     }
     return res;
+  }
+
+  /** Boletos lidos cujo pagamento já aparece no extrato (mesmo valor, de 45 dias antes do vencimento em diante). */
+  boletosPagos(): Set<number> {
+    const pagos = new Set<number>(), usados = new Set<number>();
+    for (const b of this.cofre.consultar<Linha>('SELECT id, saldo_centavos, vencimento, atualizado FROM dividas WHERE conta_id IS NULL AND codigo_barras IS NOT NULL ORDER BY COALESCE(vencimento, atualizado), id')) {
+      const ref = String(b.vencimento ?? b.atualizado).slice(0, 10);
+      const d = new Date(ref + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 45);
+      for (const l of this.cofre.consultar<Linha>('SELECT id FROM lancamentos WHERE valor_centavos=? AND data>=? ORDER BY data, id', [-Number(b.saldo_centavos), d.toISOString().slice(0, 10)])) {
+        if (!usados.has(Number(l.id))) { usados.add(Number(l.id)); pagos.add(Number(b.id)); break; }
+      }
+    }
+    return pagos;
+  }
+
+  async lerBoleto(d: any) {
+    let r;
+    try {
+      if (d?.pdf) r = await lerBoletoPdf(Uint8Array.from(atob(String(d.pdf)), c => c.charCodeAt(0)), this.hoje());
+      else r = lerBoleto(String(d?.texto ?? ''), this.hoje());
+    } catch (e) { throw new ErroPedido(e instanceof Error ? e.message : String(e)); }
+    return { ...r, ja_lancado: this.cofre.consultar('SELECT 1 FROM dividas WHERE codigo_barras=?', [r.codigo_barras]).length > 0 };
   }
 
   async salvarDivida(d: any) {
@@ -131,13 +156,18 @@ export class API {
       if (venc !== null && (typeof venc !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(venc) || Number.isNaN(Date.parse(venc)))) throw new ErroPedido('vencimento deve ser AAAA-MM-DD');
       const saldo = num('saldo', 0, 1e9, true)!, parcela = num('parcela', 0.01, 1e8), pagas = num('pagas', 0, 1200), total = num('total', 1, 1200);
       if (pagas !== null && total !== null && pagas > total) throw new ErroPedido('parcelas pagas maior que o total');
+      const barras = d.codigo_barras || null;
+      if (barras !== null) {
+        if (typeof barras !== 'string' || !/^\d{44}$/.test(barras)) throw new ErroPedido('código de barras inválido');
+        if (!d.id && this.cofre.consultar('SELECT 1 FROM dividas WHERE codigo_barras=?', [barras]).length) throw new ErroPedido('esse boleto já está lançado');
+      }
       const valores = [nome, Math.round(saldo * 100), juros, parcela === null ? null : Math.round(parcela * 100),
-        pagas === null ? null : Math.trunc(pagas), total === null ? null : Math.trunc(total), agora(), canal, classe, venc];
+        pagas === null ? null : Math.trunc(pagas), total === null ? null : Math.trunc(total), agora(), canal, classe, venc, barras];
       if (d.id) {
-        const r = this.cofre.executar('UPDATE dividas SET nome=?, saldo_centavos=?, juros_mes=?, parcela_centavos=?, pagas=?, total=?, atualizado=?, canal=?, classificacao=?, vencimento=? WHERE id=? AND conta_id IS NULL', [...valores, Number(d.id)]);
+        const r = this.cofre.executar('UPDATE dividas SET nome=?, saldo_centavos=?, juros_mes=?, parcela_centavos=?, pagas=?, total=?, atualizado=?, canal=?, classificacao=?, vencimento=?, codigo_barras=COALESCE(?, codigo_barras) WHERE id=? AND conta_id IS NULL', [...valores, Number(d.id)]);
         if (!r.mudancas) throw new NaoEncontrado('dívida não encontrada');
       } else {
-        this.cofre.executar('INSERT INTO dividas (nome, saldo_centavos, juros_mes, parcela_centavos, pagas, total, atualizado, canal, classificacao, vencimento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', valores);
+        this.cofre.executar('INSERT INTO dividas (nome, saldo_centavos, juros_mes, parcela_centavos, pagas, total, atualizado, canal, classificacao, vencimento, codigo_barras) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', valores);
       }
     }
     await this.cofre.salvar();
@@ -382,6 +412,7 @@ export class API {
       if ((m = /^\/api\/ofertas\/([a-z0-9-]+)\/ocultar$/.exec(p))) return this.ocultarOferta(m[1]);
       if (p === '/api/orcamento') return this.salvarOrcamento(corpo?.mes, corpo?.meta, corpo?.categorias);
       if (p === '/api/dividas') return this.salvarDivida(corpo);
+      if (p === '/api/boleto/ler') return this.lerBoleto(corpo);
       if ((m = /^\/api\/dividas\/(\d+)\/apagar$/.exec(p))) return this.apagarDivida(Number(m[1]));
     }
     throw new NaoEncontrado('não encontrado');

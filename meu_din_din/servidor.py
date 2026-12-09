@@ -28,7 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import categorias, cobranca, ofertas
+from . import boleto, categorias, cobranca, ofertas
 from .cofre import Cofre
 from .importador import importar_bytes
 
@@ -147,7 +147,10 @@ class API:
                                 vencimento=str(dia) if dia else None, atrasada=atrasada,
                                 classe_salva=g.get("classificacao"), _salva=bool(g.get("classificacao")),
                                 no_total=classe != "em_dia"))
+        pagos = self._boletos_pagos()
         for r in self.cofre.consultar("SELECT * FROM dividas WHERE conta_id IS NULL ORDER BY id"):
+            if r["id"] in pagos:
+                continue
             venc = r["vencimento"] if r["vencimento"] and re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["vencimento"]) else None
             res.append(item(origem="manual", canal=r["canal"] or "emprestimo", id=r["id"], nome=r["nome"],
                             saldo=_reais(r["saldo_centavos"]), juros=r["juros_mes"],
@@ -161,6 +164,35 @@ class API:
         for d in res:
             d.pop("atrasada", None)
         return res
+
+    def _boletos_pagos(self) -> set[int]:
+        """Boletos lidos (com código de barras) cujo pagamento já aparece no extrato: mesmo valor,
+        de 45 dias antes do vencimento em diante. Cada lançamento quita um boleto só."""
+        pagos, usados = set(), set()
+        for b in self.cofre.consultar("SELECT id, saldo_centavos, vencimento, atualizado FROM dividas"
+                                      " WHERE conta_id IS NULL AND codigo_barras IS NOT NULL"
+                                      " ORDER BY COALESCE(vencimento, atualizado), id"):
+            ref = (b["vencimento"] or b["atualizado"])[:10]
+            desde = (date.fromisoformat(ref) - timedelta(days=45)).isoformat()
+            for l in self.cofre.consultar("SELECT id FROM lancamentos WHERE valor_centavos=? AND data>=? ORDER BY data, id",
+                                          (-b["saldo_centavos"], desde)):
+                if l["id"] not in usados:
+                    usados.add(l["id"])
+                    pagos.add(b["id"])
+                    break
+        return pagos
+
+    def ler_boleto(self, d: dict) -> dict:
+        if d.get("pdf"):
+            try:
+                bruto = base64.b64decode(d["pdf"], validate=True)
+            except (binascii.Error, ValueError):
+                raise ValueError("arquivo inválido") from None
+            r = boleto.ler_pdf(bruto, self._hoje())
+        else:
+            r = boleto.ler(str(d.get("texto") or ""), self._hoje())
+        r["ja_lancado"] = bool(self.cofre.consultar("SELECT 1 FROM dividas WHERE codigo_barras=?", (r["codigo_barras"],)))
+        return r
 
     CANAIS = ("conta", "cartao", "boleto", "emprestimo", "pessoa", "outro")
     CLASSES = ("em_dia", "atrasada", "negociando", "acordo")
@@ -221,20 +253,27 @@ class API:
                 pagas, total = num("pagas", 0, 1200), num("total", 1, 1200)
                 if pagas is not None and total is not None and pagas > total:
                     raise ValueError("parcelas pagas maior que o total")
+                barras = d.get("codigo_barras") or None
+                if barras is not None:
+                    if not isinstance(barras, str) or not re.fullmatch(r"\d{44}", barras):
+                        raise ValueError("código de barras inválido")
+                    if not d.get("id") and self.cofre.consultar("SELECT 1 FROM dividas WHERE codigo_barras=?", (barras,)):
+                        raise ValueError("esse boleto já está lançado")
                 valores = (nome, round(saldo * 100), juros, None if parcela is None else round(parcela * 100),
                            None if pagas is None else int(pagas), None if total is None else int(total), agora,
-                           canal, classe, venc)
+                           canal, classe, venc, barras)
                 if d.get("id"):
                     cur = self.cofre.conexao.execute(
                         "UPDATE dividas SET nome=?, saldo_centavos=?, juros_mes=?, parcela_centavos=?, pagas=?,"
-                        " total=?, atualizado=?, canal=?, classificacao=?, vencimento=? WHERE id=? AND conta_id IS NULL",
+                        " total=?, atualizado=?, canal=?, classificacao=?, vencimento=?, codigo_barras=COALESCE(?, codigo_barras)"
+                        " WHERE id=? AND conta_id IS NULL",
                         (*valores, int(d["id"])))
                     if not cur.rowcount:
                         raise LookupError("dívida não encontrada")
                 else:
                     self.cofre.conexao.execute(
                         "INSERT INTO dividas (nome, saldo_centavos, juros_mes, parcela_centavos, pagas, total,"
-                        " atualizado, canal, classificacao, vencimento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", valores)
+                        " atualizado, canal, classificacao, vencimento, codigo_barras) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", valores)
             self.cofre.salvar()
         return self.dividas()
 
@@ -840,7 +879,7 @@ def criar_servidor(api: API | Sessao, porta: int = 8765, pasta_web: Path = PASTA
 
         def do_POST(self):
             # Lê o corpo antes de qualquer recusa: responder sem ler faz o Windows derrubar a conexão.
-            limite = MAX_IMPORTAR if urlparse(self.path).path == "/api/importar" else 64 * 1024
+            limite = MAX_IMPORTAR if urlparse(self.path).path in ("/api/importar", "/api/boleto/ler") else 64 * 1024
             tamanho = min(int(self.headers.get("Content-Length", 0) or 0), limite)
             bruto = self.rfile.read(tamanho) if tamanho > 0 else b""
             if not self._host_ok():
@@ -884,6 +923,8 @@ def criar_servidor(api: API | Sessao, porta: int = 8765, pasta_web: Path = PASTA
                     self._json(api.importar(corpo.get("nome", ""), corpo.get("dados", "")))
                 elif caminho == "/api/dividas":
                     self._json(api.salvar_divida(corpo))
+                elif caminho == "/api/boleto/ler":
+                    self._json(api.ler_boleto(corpo))
                 elif md := re.fullmatch(r"/api/dividas/(\d+)/apagar", caminho):
                     self._json(api.apagar_divida(int(md.group(1))))
                 elif caminho == "/api/cobrancas":

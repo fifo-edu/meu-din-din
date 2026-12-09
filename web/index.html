@@ -264,6 +264,8 @@ section[hidden]{display:none}
     <input type="file" id="i-arquivo" accept=".ofx,.OFX,application/x-ofx" multiple hidden>
     <p id="i-onde" hidden>Você também pode salvar os arquivos direto na pasta<br><code id="i-caminho"></code><br>Eles são importados sozinhos em poucos segundos.</p>
     <p class="ires" id="i-res" role="status"></p>
+    <p style="border-top:1px solid var(--line);padding-top:10px">Tem um boleto para pagar? Cole a linha digitável ou escolha o PDF, e ele entra em Dívidas.</p>
+    <div class="acts"><button id="i-boleto">Ler boleto</button></div>
   </div>
 </div>
 <div class="filtro">
@@ -329,9 +331,15 @@ section[hidden]{display:none}
 <section id="v-dividas" class="band" hidden>
   <h2>Dívidas</h2>
   <p class="sub" id="debtsum"></p>
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="d-nova">Lançar dívida</button><span class="sub" id="d-msg" style="margin:0;align-self:center"></span></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="d-nova">Lançar dívida</button><button id="b-abrir">Ler boleto</button><span class="sub" id="d-msg" style="margin:0;align-self:center"></span></div>
+  <form class="dform" id="b-form" hidden>
+    <label style="grid-column:1/-1">Linha digitável ou código de barras<input id="b-linha" inputmode="numeric" autocomplete="off" placeholder="Ex.: 34191.79001 01043.510047 91020.150008 1 12345678901234"></label>
+    <div class="acts"><button class="pri" type="submit">Ler</button><button type="button" id="b-pdf">Escolher o PDF do boleto</button><button type="button" id="b-cancelar">Cancelar</button><span class="sub" id="b-err" style="margin:0;color:var(--red)"></span></div>
+    <input type="file" id="b-arquivo" accept=".pdf,application/pdf" hidden>
+    <p class="sub" style="grid-column:1/-1;margin:0">A leitura é feita aqui no aparelho, pelo padrão da Febraban. Nada é enviado.</p>
+  </form>
   <form class="dform" id="d-form" hidden>
-    <input type="hidden" id="d-id">
+    <input type="hidden" id="d-id"><input type="hidden" id="d-barras">
     <label>Canal<select id="d-canal"><option value="emprestimo">Empréstimo ou financiamento</option><option value="boleto">Boleto</option><option value="cartao">Cartão de crédito</option><option value="conta">Conta corrente</option><option value="pessoa">Pessoa</option><option value="outro">Outro</option></select></label>
     <label>Nome<input id="d-nome" maxlength="80" required placeholder="Ex.: Empréstimo pessoal"></label>
     <label>Quanto falta pagar (R$)<input id="d-saldo" inputmode="decimal" required></label>
@@ -660,23 +668,54 @@ $('debts').innerHTML = !dividas.length ? '<p class="sub">Nenhuma dívida. Conta 
 {
   const num = v => { v = String(v ?? '').replace(/[R$\s]/g, ''); if (!v) return null; const n = Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v); return Number.isFinite(n) ? n : NaN; };
   const formAbrir = d => {
-    $('d-form').hidden = false; $('d-err').textContent = '';
+    $('d-form').hidden = false; $('d-err').textContent = ''; $('d-err').style.color = '';
     $('d-id').value = d ? d.id : ''; $('d-nome').value = d ? d.nome : '';
     const f = v => v == null ? '' : String(v).replace('.', ',');
     $('d-saldo').value = d ? f(d.saldo) : ''; $('d-juros').value = d ? f(d.juros) : ''; $('d-parcela').value = d ? f(d.parcela) : '';
     $('d-pagas').value = d && d.pagas != null ? d.pagas : ''; $('d-total').value = d && d.total != null ? d.total : '';
     $('d-canal').value = d ? (d.canal || 'emprestimo') : 'emprestimo'; $('d-venc').value = d && d.vencimento ? d.vencimento : '';
     $('d-classe').value = d && !d.classificacao_auto ? d.classificacao : '';
+    $('d-barras').value = d && d.codigo_barras ? d.codigo_barras : '';
     $('d-nome').focus();
   };
   const corpoDe = d => ({id:d.id, nome:d.nome, saldo:d.saldo, juros:d.juros, parcela:d.parcela, pagas:d.pagas, total:d.total, canal:d.canal, vencimento:d.vencimento, classificacao:d.classificacao_auto ? null : d.classificacao});
   $('d-nova').addEventListener('click', () => { if (!LOCAL) { $('d-msg').textContent = 'Na versão de demonstração não dá para salvar.'; return; } formAbrir(null); }, {signal: SINAL});
   $('d-cancelar').addEventListener('click', () => { $('d-form').hidden = true; }, {signal: SINAL});
+  // ---- Boleto: lê a linha digitável ou o PDF e abre o formulário já preenchido ----
+  const bAbrir = () => { if (!LOCAL) { $('d-msg').textContent = 'Na versão de demonstração não dá para salvar.'; return; }
+    $('d-form').hidden = true; $('b-form').hidden = false; $('b-err').textContent = ''; $('b-linha').value = ''; $('b-linha').focus(); };
+  window.__mddLerBoleto = bAbrir;
+  $('b-abrir').addEventListener('click', bAbrir, {signal: SINAL});
+  $('b-cancelar').addEventListener('click', () => { $('b-form').hidden = true; }, {signal: SINAL});
+  const preencher = r => {
+    if (r.ja_lancado) { $('b-err').textContent = 'Esse boleto já está em Dívidas.'; return; }
+    $('b-form').hidden = true;
+    formAbrir({nome: `Boleto · ${r.emissor}`, saldo: r.valor, canal: 'boleto', vencimento: r.vencimento, classificacao_auto: true, codigo_barras: r.codigo_barras});
+    $('d-err').textContent = r.valor == null ? 'Esta conta não traz o valor no código: preencha quanto falta pagar.' : 'Lido do boleto. Confira e salve.';
+    $('d-err').style.color = 'var(--mute)';
+    if (r.valor == null) $('d-saldo').focus(); else $('d-nome').select();
+  };
+  $('b-form').addEventListener('submit', async e => {
+    e.preventDefault(); $('b-err').textContent = '';
+    try { preencher(await api('POST', '/api/boleto/ler', {texto: $('b-linha').value})); } catch (err) { $('b-err').textContent = err.message; }
+  }, {signal: SINAL});
+  $('b-pdf').addEventListener('click', () => $('b-arquivo').click(), {signal: SINAL});
+  $('b-arquivo').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    $('b-err').textContent = 'Lendo…';
+    try {
+      const b = new Uint8Array(await f.arrayBuffer()); let bin = '';
+      for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+      $('b-err').textContent = '';
+      preencher(await api('POST', '/api/boleto/ler', {pdf: btoa(bin)}));
+    } catch (err) { $('b-err').textContent = err.message; }
+  }, {signal: SINAL});
   $('d-form').addEventListener('submit', e => {
     e.preventDefault();
     const corpo = {nome: $('d-nome').value.trim(), saldo: num($('d-saldo').value), juros: num($('d-juros').value), parcela: num($('d-parcela').value),
       pagas: num($('d-pagas').value), total: num($('d-total').value), canal: $('d-canal').value, vencimento: $('d-venc').value || null, classificacao: $('d-classe').value || null};
     if ($('d-id').value) corpo.id = Number($('d-id').value);
+    if ($('d-barras').value) corpo.codigo_barras = $('d-barras').value;
     if (!corpo.nome) { $('d-err').textContent = 'Dê um nome à dívida.'; return; }
     if (corpo.saldo == null || Number.isNaN(corpo.saldo) || corpo.saldo < 0) { $('d-err').textContent = 'Informe quanto falta pagar.'; return; }
     for (const k of ['juros','parcela','pagas','total']) if (Number.isNaN(corpo[k])) { $('d-err').textContent = 'Confira os números.'; return; }
@@ -867,6 +906,10 @@ if (LOCAL && !APP) {
       } catch (_) {}
       $('i-pasta').addEventListener('click', () => { try { api('POST', '/api/pasta/abrir', {}); } catch (e) { $('i-res').textContent = String(e.message || e); } }, {signal: SINAL});
     }
+    $('i-boleto').addEventListener('click', () => {
+      abrir(false); location.hash = '#dividas';
+      setTimeout(() => { window.__mddLerBoleto && window.__mddLerBoleto(); $('b-form').scrollIntoView({block: 'center'}); }, 80);
+    }, {signal: SINAL});
     $('i-escolher').addEventListener('click', () => {
       if (!LOCAL) { $('i-res').textContent = 'Esta é a versão de demonstração. No programa instalado, os arquivos entram no seu cofre.'; return; }
       $('i-arquivo').click();

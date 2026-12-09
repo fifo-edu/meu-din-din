@@ -38,3 +38,15 @@ test('dívidas (manual e cheque especial) iguais às do Python', async () => {
   const depois = await api.apagarDivida((r.find(d => d.origem === 'manual') as { id: number }).id);
   assert.equal(depois.length, 3);
 });
+
+test('boletos (linha digitável, código de barras e PDF) iguais aos do Python', async () => {
+  const { lerBoleto, lerBoletoPdf } = await import('../src/boleto.ts');
+  const dados = JSON.parse(readFileSync(new URL('boletos_esperado.json', A), 'utf8'));
+  for (const c of dados.casos) {
+    const [a, m, d] = c.hoje.split('-').map(Number);
+    if (c.erro) assert.throws(() => lerBoleto(c.entrada, new Date(a, m - 1, d)), { message: c.erro });
+    else assert.deepEqual(lerBoleto(c.entrada, new Date(a, m - 1, d)), c.esperado);
+  }
+  const pdf = Uint8Array.from(Buffer.from(dados.pdf, 'base64'));
+  assert.deepEqual(await lerBoletoPdf(pdf, new Date(2026, 11, 9)), dados.pdf_esperado);
+});
