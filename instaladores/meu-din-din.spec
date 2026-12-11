@@ -1,4 +1,4 @@
-# PyInstaller: gera o programa da Minha Bufunfa para o sistema em que roda.
+# PyInstaller: gera o programa da Moeda do Dia para o sistema em que roda.
 #   pyinstaller --noconfirm instaladores/meu-din-din.spec   (rodar na raiz do projeto)
 import sys
 from pathlib import Path
@@ -50,12 +50,12 @@ coll = COLLECT(exe, a.binaries, a.datas, name="MeuDinDin")
 if sys.platform == "darwin":
     app = BUNDLE(
         coll,
-        name="Minha Bufunfa.app",
+        name="Moeda do Dia.app",
         icon=icone,
         bundle_identifier="br.com.bigservice.meudindin",
         version=VERSAO,
         info_plist={
-            "CFBundleDisplayName": "Minha Bufunfa",
+            "CFBundleDisplayName": "Moeda do Dia",
             "CFBundleShortVersionString": VERSAO,
             "NSHumanReadableCopyright": f"© 2026 {EDITORA}",
             "LSUIElement": True,                 # roda em segundo plano, a tela é o navegador

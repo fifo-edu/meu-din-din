@@ -1,5 +1,5 @@
 /**
- * Minha Bufunfa no celular.
+ * Moeda do Dia no celular.
  *
  * - Pede a senha do cofre (ou cria uma na primeira vez) e abre o cofre cifrado do aparelho.
  * - Responde à tela pelos mesmos caminhos da API do computador (window.MDD_APP).
@@ -68,7 +68,7 @@ function rodarTela() {
 async function mostrarTrava(existe: boolean, erro = '') {
   document.body.innerHTML = `
     <main class="trava">
-      <h1>Minha Bufunfa</h1>
+      <h1>Moeda do Dia</h1>
       <p>${existe ? 'Digite a senha do seu cofre.' : 'Crie uma senha para o cofre. Ela protege seus dados neste aparelho e não pode ser recuperada.'}</p>
       <form id="f-trava">
         <label for="senha">Senha</label>

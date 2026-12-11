@@ -1,4 +1,4 @@
-# Gera os instaladores da Minha Bufunfa para Windows, macOS (Apple Silicon e Intel) e Linux.
+# Gera os instaladores da Moeda do Dia para Windows, macOS (Apple Silicon e Intel) e Linux.
 # Roda ao publicar uma tag (ex.: v0.1.0) ou pelo botão "Run workflow" na aba Actions
 # (preencha a versão para já criar a Release em rascunho).
 # Os arquivos saem em "Artifacts" da execução e, numa tag, viram uma Release.
@@ -151,7 +151,7 @@ jobs:
           draft: true
           tag_name: v${{ steps.v.outputs.versao }}
           target_commitish: ${{ github.sha }}
-          name: Minha Bufunfa v${{ steps.v.outputs.versao }}
+          name: Moeda do Dia v${{ steps.v.outputs.versao }}
       - name: Conferir o token do repositório de versões
         run: |
           if [ "$TEM_TOKEN_VERSOES" != "true" ]; then
@@ -167,6 +167,6 @@ jobs:
           token: ${{ secrets.ATUALIZA_2 || secrets.ATUALIZA || secrets.VERSOES_TOKEN }}
           files: instaladores-prontos/*
           tag_name: v${{ steps.v.outputs.versao }}
-          name: Minha Bufunfa ${{ steps.v.outputs.versao }}
+          name: Moeda do Dia ${{ steps.v.outputs.versao }}
           body: ${{ inputs.notas }}
           make_latest: true

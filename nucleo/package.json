@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Núcleo da Minha Bufunfa em TypeScript, compartilhado por celular e computador.",
+  "description": "Núcleo da Moeda do Dia em TypeScript, compartilhado por celular e computador.",
   "scripts": {
     "test": "node --test test/*.test.ts"
   },

@@ -1,6 +1,6 @@
 {
   "appId": "br.com.meudindin.app",
-  "appName": "Minha Bufunfa",
+  "appName": "Moeda do Dia",
   "webDir": "www",
   "android": {
     "allowMixedContent": false,

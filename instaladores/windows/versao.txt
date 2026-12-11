@@ -4,12 +4,12 @@ VSVersionInfo(
   kids=[
     StringFileInfo([StringTable('041604B0', [
       StringStruct('CompanyName', 'Big Service Soluções em Informática Ltda'),
-      StringStruct('FileDescription', 'Minha Bufunfa'),
+      StringStruct('FileDescription', 'Moeda do Dia'),
       StringStruct('FileVersion', '0.1.1'),
       StringStruct('InternalName', 'MeuDinDin'),
       StringStruct('LegalCopyright', '© 2026 Big Service Soluções em Informática Ltda'),
       StringStruct('OriginalFilename', 'MeuDinDin.exe'),
-      StringStruct('ProductName', 'Minha Bufunfa'),
+      StringStruct('ProductName', 'Moeda do Dia'),
       StringStruct('ProductVersion', '0.1.1')])]),
     VarFileInfo([VarStruct('Translation', [0x0416, 1200])])
   ]

@@ -29,7 +29,7 @@ class Alerta:
     def texto(self) -> str:
         quando = self.quando or datetime.now(timezone.utc).isoformat(timespec="seconds")
         return (
-            "Minha Bufunfa: consulta não pedida bloqueada.\n"
+            "Moeda do Dia: consulta não pedida bloqueada.\n"
             f"Finalidade: {self.finalidade}\n"
             f"Motivo: {self.motivo}\n"
             f"Quando: {quando}\n"
@@ -56,7 +56,7 @@ class CanalEmail:
 
     def enviar(self, alerta: Alerta) -> None:
         msg = EmailMessage()
-        msg["Subject"] = "Minha Bufunfa: consulta não pedida bloqueada"
+        msg["Subject"] = "Moeda do Dia: consulta não pedida bloqueada"
         msg["From"] = self.remetente
         msg["To"] = self.destinatario
         msg.set_content(alerta.texto())

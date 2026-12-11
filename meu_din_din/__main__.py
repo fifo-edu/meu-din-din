@@ -1,4 +1,4 @@
-"""Sobe a Minha Bufunfa: python -m meu_din_din
+"""Sobe a Moeda do Dia: python -m meu_din_din
 
 A senha do cofre vem da variável MDD_SENHA ou é pedida no terminal.
 """
@@ -43,7 +43,7 @@ def main() -> int:
     vigia.varrer()
     vigia.iniciar()
     servidor = criar_servidor(API(cofre, a.dados, a.pasta), a.porta)
-    print(f"Minha Bufunfa em http://127.0.0.1:{a.porta}  ·  coloque os OFX em {a.pasta}")
+    print(f"Moeda do Dia em http://127.0.0.1:{a.porta}  ·  coloque os OFX em {a.pasta}")
     try:
         servidor.serve_forever()
     except KeyboardInterrupt:

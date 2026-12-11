@@ -14,7 +14,7 @@ cp -R dist/MeuDinDin "$PACOTE/opt/meu-din-din"
 ln -s /opt/meu-din-din/MeuDinDin "$PACOTE/usr/bin/meu-din-din"
 install -m 644 instaladores/linux/meu-din-din.desktop "$PACOTE/usr/share/applications/"
 install -m 644 instaladores/icone-512.png "$PACOTE/usr/share/icons/hicolor/512x512/apps/meu-din-din.png"
-printf 'Minha Bufunfa\nCopyright © 2026 Big Service Soluções em Informática Ltda. Todos os direitos reservados.\n' \
+printf 'Moeda do Dia\nCopyright © 2026 Big Service Soluções em Informática Ltda. Todos os direitos reservados.\n' \
   > "$PACOTE/usr/share/doc/meu-din-din/copyright"
 TAMANHO=$(du -sk "$PACOTE" | cut -f1)
 cat > "$PACOTE/DEBIAN/control" <<CONTROL
@@ -26,7 +26,7 @@ Architecture: $ARQ
 Installed-Size: $TAMANHO
 Recommends: xdg-utils
 Maintainer: Big Service Soluções em Informática Ltda <suporte@meudindin.invalid>
-Description: Minha Bufunfa - finanças pessoais no seu computador
+Description: Moeda do Dia - finanças pessoais no seu computador
  Importa extratos OFX de bancos e cartões, guarda tudo num cofre
  criptografado neste computador e mostra para onde vai o dinheiro.
 CONTROL

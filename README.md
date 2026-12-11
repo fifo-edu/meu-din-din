@@ -1,4 +1,4 @@
-# Minha Bufunfa
+# Moeda do Dia
 
 Finanças pessoais que rodam no seu computador, com os [preceitos de privacidade](PRECEITOS.md)
 como base de todo o código.

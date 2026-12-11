@@ -1,8 +1,8 @@
-; Instalador da Minha Bufunfa para Windows (Inno Setup 6).
+; Instalador da Moeda do Dia para Windows (Inno Setup 6).
 ; Gere antes o programa com o PyInstaller (dist\MeuDinDin) e rode, na raiz do projeto:
 ;   iscc /DVersao=0.1.2 instaladores\windows\meu-din-din.iss
 
-#define Nome "Minha Bufunfa"
+#define Nome "Moeda do Dia"
 ; Pasta de instalação e de extratos com o nome antigo, para atualizar sem perder nada.
 #define Pasta "Meu Din Din"
 ; A versão vem de meu_din_din/__init__.py (o workflow passa /DVersao=...).
@@ -42,13 +42,13 @@ Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Tasks]
 Name: "atalho"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos:"
-Name: "iniciar"; Description: "Abrir a Minha Bufunfa quando o Windows iniciar"; GroupDescription: "Atalhos:"; Flags: unchecked
+Name: "iniciar"; Description: "Abrir a Moeda do Dia quando o Windows iniciar"; GroupDescription: "Atalhos:"; Flags: unchecked
 
 [Files]
 Source: "..\..\dist\MeuDinDin\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
-; Atalhos com o nome antigo, de versões anteriores à troca para Minha Bufunfa.
+; Atalhos com o nome antigo, de versões anteriores à troca para Moeda do Dia.
 Type: files; Name: "{group}\Meu Din Din.lnk"
 Type: files; Name: "{autodesktop}\Meu Din Din.lnk"
 Type: files; Name: "{userstartup}\Meu Din Din.lnk"
@@ -63,7 +63,7 @@ Name: "{userstartup}\{#Nome}"; Filename: "{app}\MeuDinDin.exe"; Tasks: iniciar
 Name: "{%USERPROFILE}\{#Pasta}\Importar"; Flags: uninsneveruninstall
 
 [Run]
-Filename: "{app}\MeuDinDin.exe"; Description: "Abrir a Minha Bufunfa agora"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\MeuDinDin.exe"; Description: "Abrir a Moeda do Dia agora"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM MeuDinDin.exe /F"; Flags: runhidden; RunOnceId: "FecharMDD"
