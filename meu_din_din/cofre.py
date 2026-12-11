@@ -141,7 +141,7 @@ class Cofre:
         if self.arquivo.exists():
             dados = self.arquivo.read_bytes()
             if dados[:4] != _MAGICO:
-                raise SenhaIncorreta("arquivo não é um cofre do Meu Din Din")
+                raise SenhaIncorreta("arquivo não é um cofre da Moeda do Dia")
             self._sal = dados[4:20]
             self._chave = _derivar(senha, self._sal)
             try:

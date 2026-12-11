@@ -1,11 +1,11 @@
 #!/bin/bash
-# Gera o .dmg do Meu Din Din no Mac. Rode na raiz do projeto depois do PyInstaller.
+# Gera o .dmg da Moeda do Dia no Mac. Rode na raiz do projeto depois do PyInstaller.
 # Para assinar e autenticar na Apple, defina antes:
 #   MDD_ASSINATURA="Developer ID Application: Big Service Soluções em Informática Ltda (TIME)"
 #   MDD_PERFIL_NOTARIZACAO=perfil-salvo-com-notarytool-store-credentials
 set -euo pipefail
 VERSAO=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' meu_din_din/__init__.py)
-APP="dist/Meu Din Din.app"
+APP="dist/Moeda do Dia.app"
 SAIDA="dist/instaladores/MeuDinDin-$VERSAO-macos.dmg"
 mkdir -p dist/instaladores
 
@@ -19,7 +19,7 @@ ln -s /Applications "$PASTA/Aplicativos"
 rm -f "$SAIDA"
 # O hdiutil às vezes falha com "Resource busy" nas máquinas do GitHub: tenta de novo.
 for tentativa in 1 2 3 4 5; do
-  if hdiutil create -volname "Meu Din Din" -srcfolder "$PASTA" -ov -format UDZO "$SAIDA"; then break; fi
+  if hdiutil create -volname "Moeda do Dia" -srcfolder "$PASTA" -ov -format UDZO "$SAIDA"; then break; fi
   [[ $tentativa == 5 ]] && exit 1
   echo "hdiutil falhou, tentando de novo ($tentativa)…"; sleep $((tentativa * 5))
 done

@@ -1,8 +1,10 @@
-; Instalador do Meu Din Din para Windows (Inno Setup 6).
+; Instalador da Moeda do Dia para Windows (Inno Setup 6).
 ; Gere antes o programa com o PyInstaller (dist\MeuDinDin) e rode, na raiz do projeto:
 ;   iscc /DVersao=0.1.2 instaladores\windows\meu-din-din.iss
 
-#define Nome "Meu Din Din"
+#define Nome "Moeda do Dia"
+; Pasta de instalação e de extratos com o nome antigo, para atualizar sem perder nada.
+#define Pasta "Meu Din Din"
 ; A versão vem de meu_din_din/__init__.py (o workflow passa /DVersao=...).
 #ifndef Versao
   #define Versao "0.0.0"
@@ -18,7 +20,7 @@ AppPublisher={#Editora}
 AppCopyright=© 2026 {#Editora}
 VersionInfoCompany={#Editora}
 VersionInfoVersion={#Versao}
-DefaultDirName={autopf}\{#Nome}
+DefaultDirName={autopf}\{#Pasta}
 DefaultGroupName={#Nome}
 DisableProgramGroupPage=yes
 ; Instala só para o usuário, sem pedir senha de administrador.
@@ -40,22 +42,28 @@ Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Tasks]
 Name: "atalho"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos:"
-Name: "iniciar"; Description: "Abrir o Meu Din Din quando o Windows iniciar"; GroupDescription: "Atalhos:"; Flags: unchecked
+Name: "iniciar"; Description: "Abrir a Moeda do Dia quando o Windows iniciar"; GroupDescription: "Atalhos:"; Flags: unchecked
 
 [Files]
 Source: "..\..\dist\MeuDinDin\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+; Atalhos com o nome antigo, de versões anteriores à troca para Moeda do Dia.
+Type: files; Name: "{group}\Meu Din Din.lnk"
+Type: files; Name: "{autodesktop}\Meu Din Din.lnk"
+Type: files; Name: "{userstartup}\Meu Din Din.lnk"
+
 [Icons]
 Name: "{group}\{#Nome}"; Filename: "{app}\MeuDinDin.exe"
-Name: "{group}\Pasta de extratos"; Filename: "{%USERPROFILE}\{#Nome}\Importar"
+Name: "{group}\Pasta de extratos"; Filename: "{%USERPROFILE}\{#Pasta}\Importar"
 Name: "{autodesktop}\{#Nome}"; Filename: "{app}\MeuDinDin.exe"; Tasks: atalho
 Name: "{userstartup}\{#Nome}"; Filename: "{app}\MeuDinDin.exe"; Tasks: iniciar
 
 [Dirs]
-Name: "{%USERPROFILE}\{#Nome}\Importar"; Flags: uninsneveruninstall
+Name: "{%USERPROFILE}\{#Pasta}\Importar"; Flags: uninsneveruninstall
 
 [Run]
-Filename: "{app}\MeuDinDin.exe"; Description: "Abrir o Meu Din Din agora"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\MeuDinDin.exe"; Description: "Abrir a Moeda do Dia agora"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM MeuDinDin.exe /F"; Flags: runhidden; RunOnceId: "FecharMDD"

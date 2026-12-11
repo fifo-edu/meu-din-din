@@ -1,4 +1,4 @@
-# Instaladores do Meu Din Din para computador
+# Instaladores da Moeda do Dia para computador
 
 O programa de computador é o servidor Python, que vigia a pasta de extratos. Ele é empacotado com o PyInstaller, então quem instala não precisa ter o Python. O programa não abre janela de terminal. A tela é o navegador, sempre no endereço `127.0.0.1`, que só esta máquina alcança.
 
@@ -7,8 +7,8 @@ Editora e dona dos direitos: **Big Service Soluções em Informática Ltda**.
 ## Como funciona para o usuário
 
 1. Ao abrir o ícone, o navegador mostra a tela de senha. Na primeira vez, o usuário cria a senha do cofre.
-2. Os extratos OFX vão para a pasta **Meu Din Din › Importar**, dentro da pasta pessoal do usuário. O programa importa cada arquivo e o move para `processados/`.
-3. O cofre trava sozinho depois de 15 minutos sem uso. Em Privacidade há dois botões, **Travar agora** e **Fechar o Meu Din Din**.
+2. Os extratos OFX vão para a pasta **Meu Din Din › Importar**, dentro da pasta pessoal do usuário. A pasta manteve o nome antigo de propósito, para não perder os extratos e o cofre de quem já usa o programa. O programa importa cada arquivo e o move para `processados/`.
+3. O cofre trava sozinho depois de 15 minutos sem uso. Em Privacidade há dois botões, **Travar agora** e **Fechar a Moeda do Dia**.
 4. Se o programa já estiver aberto, clicar de novo no ícone só reabre a página.
 
 O cofre fica num lugar diferente em cada sistema:

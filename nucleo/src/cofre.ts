@@ -89,7 +89,7 @@ export class Cofre {
     const c = new Cofre(armazenamento);
     const dados = await armazenamento.ler();
     if (dados) {
-      if (dados.length < 33 || !MAGICO.every((b, i) => dados[i] === b)) throw new SenhaIncorreta('arquivo não é um cofre do Meu Din Din');
+      if (dados.length < 33 || !MAGICO.every((b, i) => dados[i] === b)) throw new SenhaIncorreta('arquivo não é um cofre da Moeda do Dia');
       c.sal = dados.slice(4, 20);
       c.chave = await derivar(senha, c.sal);
       let claro: ArrayBuffer;

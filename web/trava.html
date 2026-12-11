@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Meu Din Din</title>
+<title>Moeda do Dia</title>
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="fontes/fontes.css">
 <style>
@@ -26,7 +26,7 @@ button:disabled{opacity:.6;cursor:wait}
 </head>
 <body>
 <main>
-  <h1><i>Meu</i> Din Din</h1>
+  <h1><i>Moeda do</i> Dia</h1>
   <p id="msg"></p>
   <form id="f">
     <label for="senha">Senha</label>
@@ -35,7 +35,7 @@ button:disabled{opacity:.6;cursor:wait}
     <p class="erro" id="erro" role="alert"></p>
     <button id="ok" type="submit">Abrir</button>
   </form>
-  <button class="sair" id="sair" type="button">Fechar o Meu Din Din</button>
+  <button class="sair" id="sair" type="button">Fechar a Moeda do Dia</button>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -59,7 +59,7 @@ $('f').addEventListener('submit', async e => {
 });
 $('sair').addEventListener('click', async () => {
   try { await post('api/encerrar'); } catch (_) {}
-  document.body.innerHTML = '<main><h1><i>Meu</i> Din Din</h1><p>O programa foi fechado. Pode fechar esta aba.</p></main>';
+  document.body.innerHTML = '<main><h1><i>Moeda do</i> Dia</h1><p>O programa foi fechado. Pode fechar esta aba.</p></main>';
 });
 $('senha').focus();
 </script>

@@ -1,6 +1,6 @@
 # Publicar o app do iPhone no TestFlight
 
-Este guia leva o Meu Din Din do zero até o TestFlight, sem precisar de um Mac.
+Este guia leva a Moeda do Dia do zero até o TestFlight, sem precisar de um Mac.
 Quem compila e envia é o GitHub Actions (workflow **TestFlight (iPhone)**, em
 `.github/workflows/testflight.yml`). Você só faz a parte da Apple uma vez e grava
 7 segredos no GitHub.
@@ -42,10 +42,10 @@ Se a Big Service preferir outro (por exemplo `br.com.bigservice.meudindin`), avi
 
 1. Em <https://developer.apple.com/account/resources/identifiers/list>, clique em **+**,
    escolha **App IDs** e depois **App**.
-2. Descrição: `Meu Din Din`. Bundle ID: **Explicit**, `br.com.meudindin.app`. Não marque nenhuma capacidade extra. Salve.
+2. Descrição: `Moeda do Dia`. Bundle ID: **Explicit**, `br.com.meudindin.app`. Não marque nenhuma capacidade extra. Salve.
 3. Em <https://appstoreconnect.apple.com/apps>, clique em **+** e em **Novo app**:
    - Plataforma: **iOS**
-   - Nome: `Meu Din Din` (se já existir na loja, use uma variação, como `Meu Din Din Finanças`)
+   - Nome: `Moeda do Dia` (se já existir na loja, use uma variação, como `Moeda do Dia Finanças`). Se o app já foi criado como `Meu Din Din`, troque o nome em App Store Connect › Informações do app; o Bundle ID e o SKU continuam os mesmos
    - Idioma principal: **Português (Brasil)**
    - Bundle ID: `br.com.meudindin.app`
    - SKU: `meu-din-din`
@@ -87,7 +87,7 @@ Guarde o `distribuicao.key` e o `distribuicao.p12` em lugar seguro. O certificad
 1. Em <https://developer.apple.com/account/resources/profiles/list>, clique em **+**.
 2. Escolha **App Store Connect** (em Distribution).
 3. App ID: `br.com.meudindin.app`. Certificado: o que você acabou de criar.
-4. Nome: `Meu Din Din App Store`. Baixe o arquivo `.mobileprovision`.
+4. Nome: `Moeda do Dia App Store`. Baixe o arquivo `.mobileprovision`.
 
 ## 6. Descobrir o Team ID
 

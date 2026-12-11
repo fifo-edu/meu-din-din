@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Meu Din Din para Android e iPhone (Capacitor). Tudo roda no aparelho.",
+  "description": "Moeda do Dia para Android e iPhone (Capacitor). Tudo roda no aparelho.",
   "scripts": {
     "construir": "node construir.mjs",
     "sync": "node construir.mjs && npx cap sync",

@@ -13,7 +13,7 @@ Não guarda nome, valor, CPF, descrição, link ou token. Não registra códigos
 ## O que a Big Service precisa fazer
 
 1. Em https://www.mercadopago.com.br/developers/panel/app, com a conta da empresa,
-   criar a aplicação "Meu Din Din" (produto: Checkout Pro / pagamentos online).
+   criar a aplicação "Moeda do Dia" (produto: Checkout Pro / pagamentos online).
 2. Em "Redirect URL", cadastrar `https://<endereço da ponte>/mp/retorno`.
 3. Guardar `Client ID` e `Client Secret` só nas variáveis de ambiente da hospedagem.
 

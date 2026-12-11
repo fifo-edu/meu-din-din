@@ -1,6 +1,6 @@
 {
   "appId": "br.com.meudindin.app",
-  "appName": "Meu Din Din",
+  "appName": "Moeda do Dia",
   "webDir": "www",
   "android": {
     "allowMixedContent": false,

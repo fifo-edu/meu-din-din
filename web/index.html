@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Meu Din Din</title>
+<title>Moeda do Dia</title>
 <!-- Fontes embutidas: nada é carregado da internet (P1). -->
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="fontes/fontes.css">
@@ -250,7 +250,7 @@ section[hidden]{display:none}
 </head>
 <body>
 <header class="marca"><svg id="marca" aria-hidden="true"></svg>
-<h1 aria-label="Meu Din Din"><span aria-hidden="true"><em>Meu</em> D<i class="ii">ı<b class="moeda"></b></i>n D<i class="ii">ı<b class="moeda m2"></b></i>n</span></h1></header>
+<h1 aria-label="Moeda do Dia"><span aria-hidden="true"><em>Moeda do</em> D<i class="ii">ı<b class="moeda"></b></i>a</span></h1></header>
 <div class="app">
 <nav aria-label="Seções">
   <div class="grupo e"><a href="#painel">Painel</a><a href="#todo-mes">Todo Santo Mês</a><a href="#orcamento">Orçamento</a><a href="#lancamentos">Lançamentos</a></div>
@@ -354,7 +354,7 @@ section[hidden]{display:none}
   <div id="debts" style="margin-top:22px"></div>
   <div id="cob" hidden>
     <h2 style="margin-top:34px">Links de pagamento</h2>
-    <p class="sub">Cobre um amigo por Pix ou cartão. O dinheiro cai direto na sua conta Mercado Pago, e a baixa acontece sozinha nos dois lados quando ele também usa o Meu Din Din.</p>
+    <p class="sub">Cobre um amigo por Pix ou cartão. O dinheiro cai direto na sua conta Mercado Pago, e a baixa acontece sozinha nos dois lados quando ele também usa a Moeda do Dia.</p>
     <div id="cob-conta" class="sub" style="margin:0"></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="pri" id="cob-nova">Gerar link de pagamento</button><button id="cob-recebi">Recebi um link para pagar</button><button id="cob-verificar">Ver se já pagaram</button><span class="sub" id="cob-msg" style="margin:0;align-self:center"></span></div>
     <form class="dform" id="cob-form" hidden>
@@ -423,7 +423,7 @@ section[hidden]{display:none}
 <div class="band" id="pc-sessao" hidden style="padding-top:0;gap:8px;flex-wrap:wrap;align-items:center">
   <span class="sub" style="margin:0 8px 0 0">Neste computador o cofre trava sozinho depois de 15 minutos sem uso.</span>
   <button type="button" class="btn" id="pc-travar">Travar agora</button>
-  <button type="button" class="btn" id="pc-fechar">Fechar o Meu Din Din</button>
+  <button type="button" class="btn" id="pc-fechar">Fechar a Moeda do Dia</button>
 </div>
 <p class="band sample" style="padding-top:0"><span class="dot"></span>Rodando só neste computador. <span id="modo">Dados de exemplo. Quando o servidor local estiver ligado, esta tela lê os seus lançamentos importados.</span></p>
 </main>
@@ -942,7 +942,7 @@ if (LOCAL && !APP) {
   $('pc-sessao').hidden = false; $('pc-sessao').style.display = 'flex';
   const sair = (url, msg) => { try { api('POST', url, {}); } catch (_) {} if (msg) document.body.innerHTML = `<p style="padding:40px;font:16px Manrope,sans-serif">${msg}</p>`; else location.reload(); };
   $('pc-travar').addEventListener('click', () => sair('api/travar'));
-  $('pc-fechar').addEventListener('click', () => sair('api/encerrar', 'O Meu Din Din foi fechado e o cofre está travado. Pode fechar esta aba.'));
+  $('pc-fechar').addEventListener('click', () => sair('api/encerrar', 'A Moeda do Dia foi fechada e o cofre está travado. Pode fechar esta aba.'));
 }
 $('t-ia').addEventListener('change', e => { $('t-web').disabled = !e.target.checked; if (!e.target.checked) $('t-web').checked = false; });
 
