@@ -1,4 +1,4 @@
-# Meu Din Din: app para Android e iPhone
+# Minha Bufunfa: app para Android e iPhone
 
 O app roda inteiro no celular. Ele usa a mesma tela do computador (`web/index.html`) e o núcleo em TypeScript (`nucleo/src`), que dá o mesmo resultado que o Python. Nenhum dado sai do aparelho:
 
@@ -40,7 +40,7 @@ Toda vez que mudar `web/index.html` ou o núcleo, rode `npm run sync` de novo.
 Há dois caminhos:
 
 1. Use o botão **Importar OFX** no app, que abre o seletor de arquivos.
-2. Use **"Abrir com Meu Din Din"**, a partir do app do banco, do e-mail ou da pasta de arquivos:
+2. Use **"Abrir com Minha Bufunfa"**, a partir do app do banco, do e-mail ou da pasta de arquivos:
    - No Android, o app aparece para arquivos OFX (`application/x-ofx`) e também para arquivos genéricos, porque muitos bancos mandam o OFX sem tipo. Se o arquivo não for OFX, o app avisa e não importa nada.
    - No iPhone, o app se declara como leitor de arquivos `.ofx`, pelo `CFBundleDocumentTypes` no `Info.plist`.
 

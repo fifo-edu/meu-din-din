@@ -1,4 +1,4 @@
-"""Servidor mínimo da Big Service para o link de pagamento do Meu Din Din.
+"""Servidor mínimo da Big Service para o link de pagamento da Minha Bufunfa.
 
 Faz só duas coisas e não guarda dado pessoal nem dinheiro:
 
@@ -134,7 +134,7 @@ def _so_tokens(t: dict) -> dict:
     return {k: t.get(k) for k in ("access_token", "refresh_token", "expires_in")}
 
 
-PAGINA = """<!DOCTYPE html><html lang="pt-BR"><meta charset="utf-8"><title>Meu Din Din</title>
+PAGINA = """<!DOCTYPE html><html lang="pt-BR"><meta charset="utf-8"><title>Minha Bufunfa</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#1d2b24">
 <h1 style="font-size:1.4rem">{titulo}</h1><p>{texto}</p></body></html>"""
@@ -179,7 +179,7 @@ def criar_servidor(ponte: Ponte, porta: int = 8080) -> ThreadingHTTPServer:
             elif u.path == "/mp/retorno":
                 estado, codigo = q.get("state", ""), q.get("code", "")
                 if not _HEX.fullmatch(estado) or not codigo or len(codigo) > 200:
-                    self._pagina("Não deu certo", "A autorização foi cancelada ou expirou. Volte ao Meu Din Din"
+                    self._pagina("Não deu certo", "A autorização foi cancelada ou expirou. Volte à Minha Bufunfa"
                                  " e tente conectar de novo.", HTTPStatus.BAD_REQUEST)
                     return
                 try:
@@ -188,7 +188,7 @@ def criar_servidor(ponte: Ponte, porta: int = 8080) -> ThreadingHTTPServer:
                     self._pagina("Não deu certo", "O Mercado Pago não confirmou a autorização. Tente de novo.",
                                  HTTPStatus.BAD_GATEWAY)
                     return
-                self._pagina("Conta conectada", "Pode fechar esta página e voltar ao Meu Din Din.")
+                self._pagina("Conta conectada", "Pode fechar esta página e voltar à Minha Bufunfa.")
             elif (m := re.fullmatch(r"/avisos/([0-9a-f]{32})", u.path)):
                 st = ponte.status(m.group(1))
                 self._json({"status": st} if st else {"erro": "não encontrado"},

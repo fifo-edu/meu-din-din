@@ -400,7 +400,7 @@ class API:
         pessoa = self._pessoa(d)
         codigo = cobranca.codigo_do_link(str(d.get("link") or ""))
         if not codigo:
-            raise ValueError("esse link não veio do Meu Din Din")
+            raise ValueError("esse link não veio da Minha Bufunfa")
         with self.cofre.trava:
             if self.cofre.consultar("SELECT 1 FROM cobrancas WHERE codigo=?", (codigo,)):
                 raise ValueError("esse link já está na lista")

@@ -1,11 +1,11 @@
-"""Meu Din Din para computador (Windows, macOS e Linux), sem terminal.
+"""Minha Bufunfa para computador (Windows, macOS e Linux), sem terminal.
 
 Ao abrir o programa:
   1. Se ele já estiver rodando, só abre a página no navegador e sai.
   2. Senão, sobe o servidor local travado e abre o navegador na tela de senha.
   3. Com a senha certa, abre o cofre e começa a vigiar a pasta de importação.
   4. Depois de 15 minutos sem uso, salva e trava o cofre (a senha sai da memória).
-  5. "Fechar o Meu Din Din" trava o cofre e encerra o programa.
+  5. "Fechar a Minha Bufunfa" trava o cofre e encerra o programa.
 
 Pastas:
   - cofre e registro: a pasta de dados do sistema (veja pasta_dados()).
@@ -34,6 +34,8 @@ from .vigia import Vigia
 
 PORTA = 8765
 TRAVAR_APOS_S = 15 * 60
+# As pastas guardam o nome antigo do produto: renomeá-las deixaria para trás o cofre e os extratos
+# de quem já usa o programa.
 NOME = "Meu Din Din"
 
 

@@ -1,4 +1,4 @@
-# Preceitos de privacidade do Meu Din Din
+# Preceitos de privacidade da Minha Bufunfa
 
 Estes preceitos são a primeira camada do sistema. Todo código que fala com a
 internet ou com a IA passa obrigatoriamente pelo módulo `meu_din_din.privacidade`,

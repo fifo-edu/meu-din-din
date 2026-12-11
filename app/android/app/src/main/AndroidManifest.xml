@@ -24,7 +24,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- "Abrir com Meu Din Din" para arquivos .ofx -->
+            <!-- "Abrir com Minha Bufunfa" para arquivos .ofx -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
